@@ -1,0 +1,93 @@
+# Copy to config.toml and edit. Every key is optional: anything left out keeps
+# the default shown here (the spec's starting assumptions). Any key can also be
+# overridden on the command line:  --set strategy_a.min_rr=3
+
+[data]
+entry_tf = "5min"
+bias_tf = "4h"
+level_tf = "1h"            # spec is silent on the timeframe for proven levels
+drop_zero_volume = true
+# start = "2019-01-01"
+# end = "2026-11-01"
+
+[session]
+tz = "America/New_York"
+open = "08:30"             # noise band anchor
+close = "16:00"            # Strategy B positions are flattened at this time
+daily_reset = "17:00"      # prop-firm trading day boundary
+max_gap_hours = 6.0        # a longer gap = weekend/holiday; open trades are closed before it
+
+[structure]
+swing_bars = 3
+profile_bin_usd = 0.5
+value_area_pct = 0.70
+
+[levels]
+atr_period = 14
+move_atr_mult = 1.5
+move_bars = 5
+max_retests = 2
+merge_atr_frac = 0.25
+touch_tol_usd = 0.0
+max_age_days = 30.0
+
+[band]
+lookback_sessions = 14
+mult = 1.0
+gap_adjust = true
+warmup_minutes = 30        # deviation from the spec, see README
+
+[strategy_a]
+zone = "poc_val"           # or "value_area"
+zone_tol_usd = 0.0
+require_4h_close = "val"   # "val", "poc" or "none"
+require_inside_band = true
+allow_flipped_levels = true
+stop_buffer_atr = 0.1
+stop_buffer_usd = 0.0
+min_rr = 2.0
+# target_cap_r = 4.0       # optional: take profit at 4R if the swing target is further away
+flatten_at_session_end = false
+
+[strategy_b]
+use_band_edge = true
+use_levels = true
+level_max_dist_atr = 1.0
+touch_tol_usd = 0.0
+stop_buffer_atr = 0.1
+stop_buffer_usd = 0.0
+trail = "tighter"          # "tighter", "vwap" or "band"
+trail_on_close = true
+max_trades_per_session = 2
+
+[risk]
+initial_balance = 5000.0
+risk_pct = 0.5
+max_losses_per_day = 2
+one_position_at_a_time = true
+
+[costs]
+spread_usd = 0.35
+slippage_usd = 0.10
+commission_per_lot_usd = 0.0
+oz_per_lot = 100.0
+
+[prop]
+profit_target_pct = 10.0
+daily_dd_pct = 3.0
+total_dd_pct = 6.0
+daily_dd_base = "initial"      # or "day_start"
+daily_ref = "balance"          # or "max_balance_equity"
+total_dd_mode = "static"       # or "trailing"
+
+[news]
+enabled = false
+calendar_csv = "data/news_calendar.csv"
+minutes_before = 15
+minutes_after = 15
+impact = "high"
+
+[eval]
+step_days = 7
+# max_days = 60              # leave unset for an unlimited evaluation
+oos_fraction = 0.3

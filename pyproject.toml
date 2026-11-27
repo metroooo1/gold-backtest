@@ -1,0 +1,22 @@
+[project]
+name = "gold-backtest"
+version = "0.1.0"
+description = "Intraday XAUUSD backtest harness with a prop-firm evaluation simulator"
+requires-python = ">=3.11"
+dependencies = ["pandas>=2.1", "numpy>=1.26", "matplotlib>=3.8"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+goldbt = "goldbt.__main__:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["goldbt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

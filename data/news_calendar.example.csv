@@ -1,0 +1,5 @@
+# Copy to data/news_calendar.csv, fill in high-impact US releases, then set news.enabled = true.
+# datetime_utc is the release time in UTC. Lines starting with # are ignored.
+# Example row format (not real data):
+# 2024-01-05 13:30,Nonfarm Payrolls,high
+datetime_utc,event,impact
