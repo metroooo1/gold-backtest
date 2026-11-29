@@ -96,6 +96,19 @@ def cmd_verify(args) -> None:
         _log(f"wrote {p}")
 
 
+def cmd_charts(args) -> None:
+    from .verify import plot_trade
+    cfg, m1, F, news = _prepare(args)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    for s in [x.strip().upper() for x in args.strategies.split(",")]:
+        trades = simulate(F, generate(F, cfg, s), cfg, s, news)
+        for k, t in enumerate(trades[: args.max]):
+            p = out / f"trade_{s}_{k + 1:03d}_{t.entry_time.strftime('%Y%m%d_%H%M')}.png"
+            plot_trade(F, cfg, t, p)
+        _log(f"strategy {s}: charted {min(len(trades), args.max)} of {len(trades)} trades")
+
+
 def cmd_synth(args) -> None:
     from .synthetic import make_m1, write_dukascopy_csv
     df = make_m1(days=args.days, start=args.start, seed=args.seed)
@@ -127,6 +140,12 @@ def main(argv=None) -> None:
     v.add_argument("--seed", type=int, default=1)
     v.add_argument("--dates", help="comma-separated session dates YYYY-MM-DD")
     v.set_defaults(fn=cmd_verify, out="results/verify")
+
+    ch = sub.add_parser("charts", help="draw one chart per trade (entry, stop, target, exit)")
+    common(ch)
+    ch.add_argument("--strategies", default="A,B,C")
+    ch.add_argument("--max", type=int, default=50, help="max charts per strategy")
+    ch.set_defaults(fn=cmd_charts, out="results/trade_charts")
 
     s = sub.add_parser("synth", help="write synthetic test data (NOT for real conclusions)")
     s.add_argument("--out", default="data/synthetic_xauusd_m1.csv")

@@ -140,3 +140,39 @@ def verify(F: Features, cfg: Config, signals: list[Signal], out_dir: str | Path,
         plot_session(F, cfg, s, signals, p)
         paths.append(p)
     return paths
+
+
+def plot_trade(F: Features, cfg: Config, t, path: Path, before: int = 36, after: int = 24) -> None:
+    """One trade on 5m candles: entry, stop, target, exit, band and VWAP."""
+    b = F.bars
+    lo, hi = max(0, t.entry_idx - before), min(len(b) - 1, t.exit_idx + after)
+    seg = b.iloc[lo:hi + 1]
+    x = np.arange(len(seg))
+    fig, ax = plt.subplots(figsize=(11, 5.2), dpi=120)
+    _candles(ax, x, *(seg[k].to_numpy() for k in ("open", "high", "low", "close")), 0.6)
+    ax.plot(x, seg["upper"], color="#e0802a", lw=1.1, label="noise band")
+    ax.plot(x, seg["lower"], color="#e0802a", lw=1.1)
+    ax.plot(x, seg["vwap"], color="#444", lw=1.0, ls="--", label="session VWAP")
+    if t.kind == "A" and not np.isnan(seg["poc"].iloc[0]):
+        ax.axhline(seg["poc"].iloc[before if before < len(seg) else 0], color="#2a6fdb", lw=0.9,
+                   alpha=0.6, label="POC")
+    e, xk = t.entry_idx - lo, t.exit_idx - lo
+    ax.hlines(t.stop, e, xk, color=DN, lw=1.4, label=f"stop {t.stop:.2f}")
+    if not np.isnan(t.target):
+        ax.hlines(t.target, e, xk, color=UP, lw=1.4, label=f"target {t.target:.2f}")
+    if not np.isnan(t.level):
+        ax.hlines(t.level, e - 6, e, color="#7b3fbf", lw=1.4, label=f"level {t.level:.2f}")
+    ax.plot(e, t.entry, "^" if t.side == 1 else "v", ms=12, color=UP if t.side == 1 else DN,
+            mec="black", label=f"entry {t.entry:.2f}")
+    ax.plot(xk, t.exit, "X", ms=11, color="black", label=f"exit {t.exit:.2f} ({t.reason})")
+    tick = list(range(0, len(seg), 12))
+    ax.set_xticks(tick, [seg.index[k].tz_convert(cfg.session.tz).strftime("%m-%d %H:%M") for k in tick],
+                  fontsize=8)
+    side = "LONG" if t.side == 1 else "SHORT"
+    ax.set_title(f"Strategy {t.strategy} ({t.kind}) {side} — result {t.r:+.2f}R "
+                 f"(${t.pnl_usd:+.0f}) — times in {cfg.session.tz}", fontsize=10)
+    ax.legend(loc="best", fontsize=8, frameon=False)
+    ax.grid(alpha=0.2)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
