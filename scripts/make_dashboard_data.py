@@ -39,6 +39,21 @@ SETTINGS = [
     ("C", "Max 1 B trade per session", ["strategy_b.max_trades_per_session=1"]),
 ]
 TARGET_R = 20.0   # +10% target / 0.5% risk per trade
+TOP = [
+    ("C1", "C", "C · wider band + full value area",
+     "Strategy C with the noise band 1.5x wider and A allowed anywhere in the value area",
+     ["band.mult=1.5", "strategy_a.zone=value_area"]),
+    ("B1", "B", "B · wider band, VWAP trail",
+     "Strategy B with the noise band 1.5x wider, trailing out on VWAP only",
+     ["band.mult=1.5", "strategy_b.trail=vwap"]),
+    ("B2", "B", "B · wider band, 1 trade a day",
+     "Strategy B with the noise band 1.5x wider and at most one trade per session",
+     ["band.mult=1.5", "strategy_b.max_trades_per_session=1"]),
+]
+REASONS = {"stop": "Stop loss hit", "stop_gap": "Stop loss (price gapped through)",
+           "target": "Take profit hit", "trail": "Trailed out (price closed back through VWAP/band)",
+           "session_end": "Closed at 16:00 session end", "gap": "Closed before weekend/holiday",
+           "data_end": "Still open when data ended"}
 
 
 def run(m1, over, strat):
@@ -124,7 +139,56 @@ def main(data_path: str, out_dir: str) -> None:
             "total_r": round(float(df["r"].sum()), 1) if len(df) else 0.0,
         })
     (out / "settings.json").write_text(json.dumps({"rows": srows, "meta": meta}, indent=1))
-    print(f"wrote {out}/summary.json, trades.csv, prices.csv, settings.json")
+    top_rows, log = [], []
+    for vid, strat, name, desc, over in TOP:
+        cfg, F, trades, df, days = run(m1, over, strat)
+        weeks = days / 5.0
+        att_df = rolling_eval(trades, F, cfg)
+        att = summarize_attempts(att_df)
+        r = df["r"].to_numpy()
+        eq = np.cumsum(r)
+        dd = float((np.maximum.accumulate(np.concatenate([[0], eq]))[1:] - eq).max()) if len(r) else 0.0
+        streak = best = 0
+        for x in r:
+            streak = streak + 1 if x <= 0 else 0
+            best = max(best, streak)
+        top_rows.append({
+            "variant": vid, "name": name, "description": desc, "strategy": strat,
+            "config": " ".join(over), "trades": int(len(df)),
+            "trades_per_week": round(len(df) / weeks, 1),
+            "win_rate_pct": round(float((r > 0).mean()) * 100),
+            "expectancy_r": round(float(r.mean()), 2), "total_r": round(float(r.sum()), 1),
+            "total_usd": round(float(df["pnl_usd"].sum()), 0),
+            "max_drawdown_r": round(dd, 1), "longest_losing_streak": int(best),
+            "eval_attempts": att.get("attempts", 0),
+            "eval_pass": int((att_df["status"] == "pass").sum()) if len(att_df) else 0,
+            "eval_fail": int((att_df["status"] == "fail").sum()) if len(att_df) else 0,
+            "median_days_to_pass": att.get("median_days_to_pass"),
+        })
+        tz = "America/New_York"
+        for k, t in enumerate(trades, 1):
+            et_in = t.entry_time.tz_convert(tz)
+            et_out = t.exit_time.tz_convert(tz)
+            mins = int((t.exit_time - t.entry_time).total_seconds() // 60)
+            log.append({
+                "variant": vid, "trade_no": k, "strategy_used": t.kind,
+                "direction": "Long" if t.side == 1 else "Short",
+                "date": et_in.strftime("%Y-%m-%d"), "weekday": et_in.strftime("%a"),
+                "session": "New York AM" if et_in.hour < 12 else "New York PM",
+                "entry_time": et_in.strftime("%H:%M"), "exit_time": et_out.strftime("%Y-%m-%d %H:%M"),
+                "duration_min": mins,
+                "entry": round(t.entry, 2), "stop_loss": round(t.stop, 2),
+                "take_profit": None if np.isnan(t.target) else round(t.target, 2),
+                "exit": round(t.exit, 2), "exit_reason": REASONS.get(t.reason, t.reason),
+                "stop_distance_usd": round(abs(t.entry - t.stop), 2),
+                "lots": round(t.units / cfg.costs.oz_per_lot, 3),
+                "risk_usd": round(cfg.risk.initial_balance * cfg.risk.risk_pct / 100, 2),
+                "result_r": round(t.r, 2), "result_usd": round(t.pnl_usd, 2),
+                "best_r": round(t.mfe_r, 2), "worst_r": round(t.mae_r, 2),
+            })
+    (out / "top_variants.json").write_text(json.dumps({"rows": top_rows, "meta": meta}, indent=1))
+    pd.DataFrame(log).to_csv(out / "trade_log.csv", index=False)
+    print(f"wrote {out}/summary.json, trades.csv, prices.csv, settings.json, top_variants.json, trade_log.csv")
 
 
 if __name__ == "__main__":
