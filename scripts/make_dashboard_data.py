@@ -185,10 +185,52 @@ def main(data_path: str, out_dir: str) -> None:
                 "risk_usd": round(cfg.risk.initial_balance * cfg.risk.risk_pct / 100, 2),
                 "result_r": round(t.r, 2), "result_usd": round(t.pnl_usd, 2),
                 "best_r": round(t.mfe_r, 2), "worst_r": round(t.mae_r, 2),
+                "signal_at": t.signal_time.tz_convert(tz).strftime("%Y-%m-%d %H:%M"),
+                "entry_at": et_in.strftime("%Y-%m-%d %H:%M"),
+                "exit_bar": F.bars.index[t.exit_idx].tz_convert(tz).strftime("%Y-%m-%d %H:%M"),
+                "level": round(t.level, 2), "why": why(t, cfg),
             })
+        bars_cfg, bars_F = cfg, F
     (out / "top_variants.json").write_text(json.dumps({"rows": top_rows, "meta": meta}, indent=1))
     pd.DataFrame(log).to_csv(out / "trade_log.csv", index=False)
-    print(f"wrote {out}/summary.json, trades.csv, prices.csv, settings.json, top_variants.json, trade_log.csv")
+
+    # 5-minute bars behind the trade viewer (band from the top setups' settings)
+    b = bars_F.bars
+    first = pd.Timestamp(min(r["entry_at"] for r in log), tz="America/New_York") - pd.Timedelta(days=1)
+    b = b[b.index >= first.tz_convert("UTC")]
+    pd.DataFrame({
+        "t": b.index.tz_convert("America/New_York").strftime("%Y-%m-%d %H:%M"),
+        "o": b["open"].round(2).values, "h": b["high"].round(2).values,
+        "l": b["low"].round(2).values, "c": b["close"].round(2).values,
+        "up": b["upper"].round(2).values, "lo": b["lower"].round(2).values,
+        "vwap": b["vwap"].round(2).values,
+    }).to_csv(out / "bars.csv", index=False)
+    print(f"wrote {out}/summary.json, trades.csv, prices.csv, settings.json, top_variants.json, "
+          f"trade_log.csv, bars.csv")
+
+
+def why(t, cfg) -> str:
+    """Plain-English reason the rules took this trade."""
+    if t.kind == "A":
+        if t.side == 1:
+            return (f"The 4-hour trend was up. Price dipped through the proven level at {t.level:.2f} "
+                    f"(retest #{t.retest}) inside the value area, and the 5-minute candle closed back above it, "
+                    f"so it bought at the open of the next candle. Target: the last 4-hour swing high at "
+                    f"{t.target:.2f}.")
+        return (f"The 4-hour trend was down. Price spiked through the proven level at {t.level:.2f} "
+                f"(retest #{t.retest}) inside the value area, and the 5-minute candle closed back below it, "
+                f"so it sold at the open of the next candle. Target: the last 4-hour swing low at "
+                f"{t.target:.2f}.")
+    up = t.side == 1
+    ref = ("the noise band's " + ("upper" if up else "lower") + " edge") if t.retest == 0 else \
+        f"a proven level just {'above' if up else 'below'} the band (retest #{t.retest})"
+    trail = {"vwap": "VWAP", "band": "the band edge"}.get(
+        cfg.strategy_b.trail, "VWAP or the band edge, whichever is closer")
+    return (f"Earlier this session a 5-minute candle closed {'above' if up else 'below'} the noise band, "
+            f"a sign of a trend day. Price pulled back to {ref} at {t.level:.2f}, was rejected and closed "
+            f"back {'above' if up else 'below'} it, so it {'bought' if up else 'sold'} at the open of the next "
+            f"candle. No fixed target: it exits when a candle closes back {'below' if up else 'above'} "
+            f"{trail}, or at 16:00.")
 
 
 if __name__ == "__main__":
