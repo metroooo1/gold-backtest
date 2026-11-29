@@ -161,3 +161,20 @@ def test_b_fixed_target():
     cfg = _cfg(**{"exits.b_target_r": 2})
     (t,) = simulate(F, [Signal(0, 1, 1998.0, np.nan, "B", True, True, 0, 0)], cfg, "B")
     assert t.reason == "target" and t.r == pytest.approx(2.0)
+
+
+def test_partial_then_break_even():
+    # reaches +1R, half is banked, then falls back through entry: rest exits at break-even
+    F = _features(o=[2000, 2000, 2001], h=[2001, 2002.5, 2001], l=[1999, 1999.5, 1990], c=[2000, 2001, 1991])
+    cfg = _cfg(**{"exits.partial_at_r": 1.0, "exits.partial_pct": 50})
+    (t,) = simulate(F, [Signal(0, 1, 1998.0, 2100.0, "A", False, False, 0, 1)], cfg, "A")
+    assert t.reason == "stop" and t.be_moved
+    assert t.r == pytest.approx(0.5)
+
+
+def test_entry_cutoff_and_trades_per_day():
+    F = _features(o=[2000] * 6, h=[2001] * 6, l=[1999] * 6, c=[2000] * 6)
+    sigs = [Signal(i, 1, 1998.0, 2100.0, "A", False, False, 0, 1) for i in (0, 2)]
+    assert len(simulate(F, sigs, _cfg(**{"risk.max_trades_per_day": 1}), "A")) == 1
+    # bars start 14:00 UTC = 09:00 New York; a 09:00 cutoff blocks everything
+    assert simulate(F, sigs, _cfg(**{"session.entry_cutoff": "'09:00'"}), "A") == []

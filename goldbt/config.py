@@ -32,6 +32,7 @@ class SessionCfg:
     daily_reset: str = "17:00"      # prop-firm trading-day boundary, in `tz`
     max_gap_hours: float = 6.0      # a bigger gap to the next bar = weekend/holiday
     vwap_anchor: str = "session"    # "session" (from `open`) or "globex" (from the 18:00 ET daily open, like TradingView)
+    entry_cutoff: str | None = None # no new entries at or after this time, e.g. "12:00"
 
 
 @dataclass
@@ -85,6 +86,7 @@ class StratBCfg:
     trail: str = "tighter"          # "tighter" (VWAP or band edge), "vwap" or "band"
     trail_on_close: bool = True     # paper style: exit next open after a close beyond the trail
     max_trades_per_session: int = 2
+    trend_filter: str = "off"       # "with": only trade in the 4h trend's direction; "not_against": also when no trend
 
 
 @dataclass
@@ -92,6 +94,7 @@ class RiskCfg:
     initial_balance: float = 5000.0
     risk_pct: float = 0.5           # % of the starting balance risked per trade
     max_losses_per_day: int = 2
+    max_trades_per_day: int | None = None
     one_position_at_a_time: bool = True
     leverage: float | None = None   # e.g. 8 -> position value capped at 8 x balance (smaller lots if needed)
     min_stop_atr: float = 0.0       # stop at least this many 5m ATRs from entry (wider stop = smaller lots)
@@ -102,6 +105,9 @@ class RiskCfg:
 class ExitCfg:
     breakeven_at_r: float | None = None  # move the stop to entry once a candle has been this many R in profit
     b_target_r: float | None = None      # fixed take profit for B trades at N R (they still trail too)
+    partial_at_r: float | None = None    # take part of the position off at +N R ...
+    partial_pct: float = 50.0            # ... this much of it ...
+    partial_then_be: bool = True         # ... and move the rest's stop to break-even
 
 
 @dataclass

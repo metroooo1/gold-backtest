@@ -134,6 +134,10 @@ def strategy_b(F: Features, cfg: Config, allowed: np.ndarray | None = None) -> l
         d = state[i - 1]                       # breakout must be on an earlier bar
         if d == 0 or np.isnan(b["up"][i]):
             continue
+        if bc.trend_filter == "with" and b["trend"][i] != d:
+            continue
+        if bc.trend_filter == "not_against" and b["trend"][i] == -d:
+            continue
         if allowed is not None and not allowed[i]:
             continue
         c, h, l, o = b["c"][i], b["h"][i], b["l"][i], b["o"][i]

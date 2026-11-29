@@ -79,6 +79,12 @@ def simulate(F: Features, signals: list[Signal], cfg: Config, strategy: str,
     t_ns = t_open.as_unit("ns").asi8
     t_close = x["close_time"]
     n = len(o)
+    loc = t_open.tz_convert(cfg.session.tz)
+    mins = np.asarray(loc.hour * 60 + loc.minute)
+    cutoff = None
+    if cfg.session.entry_cutoff:
+        hh, mm = cfg.session.entry_cutoff.split(":")
+        cutoff = int(hh) * 60 + int(mm)
 
     cc, rc = cfg.costs, cfg.risk
     spread, slip = cc.spread_usd, cc.slippage_usd
@@ -90,6 +96,7 @@ def simulate(F: Features, signals: list[Signal], cfg: Config, strategy: str,
 
     trades: list[Trade] = []
     losses: dict = defaultdict(int)
+    taken: dict = defaultdict(int)
     b_count: dict = defaultdict(int)
     next_free = 0
 
@@ -101,6 +108,10 @@ def simulate(F: Features, signals: list[Signal], cfg: Config, strategy: str,
         if e >= n or gap[i] or not in_s[e] or sid[e] != sid[i]:
             continue
         if losses[day[e]] >= rc.max_losses_per_day:
+            continue
+        if rc.max_trades_per_day is not None and taken[day[e]] >= rc.max_trades_per_day:
+            continue
+        if cutoff is not None and mins[e] >= cutoff:
             continue
         if s.kind == "B" and b_count[sid[i]] >= bcfg.max_trades_per_session:
             continue
@@ -136,10 +147,17 @@ def simulate(F: Features, signals: list[Signal], cfg: Config, strategy: str,
                 units, capped = max_units, True
         comm = cc.commission_per_lot_usd * units / cc.oz_per_lot
 
+        frac, banked = 1.0, 0.0            # open fraction, dollars banked by a partial exit
+
         def upnl(bid: float) -> float:
             px = bid if side == 1 else bid + spread
-            return side * units * (px - fill) - comm
+            return banked + frac * side * units * (px - fill) - comm
 
+        def close_pnl(px: float) -> float:
+            return banked + frac * side * units * (px - fill) - comm
+
+        part_px = None if xc.partial_at_r is None else fill + side * xc.partial_at_r * dist
+        part_done = False
         stop = stop0
         be_done = False
         p_idx, p_w, p_b, p_c = [], [], [], []
@@ -151,7 +169,7 @@ def simulate(F: Features, signals: list[Signal], cfg: Config, strategy: str,
             if exit_at_next_open:
                 exit_px = (o[j] - slip) if side == 1 else (o[j] + spread + slip)
                 reason = "trail"
-                pnl = side * units * (exit_px - fill) - comm
+                pnl = close_pnl(exit_px)
                 p_idx.append(j); p_w.append(pnl); p_b.append(pnl); p_c.append(pnl)
                 break
             first = j == e
@@ -173,20 +191,30 @@ def simulate(F: Features, signals: list[Signal], cfg: Config, strategy: str,
                 else:
                     exit_px = (stop - slip) if side == 1 else (stop + slip)
                     reason = "stop"
-                pnl = side * units * (exit_px - fill) - comm
+                pnl = close_pnl(exit_px)
                 p_idx.append(j); p_w.append(pnl); p_b.append(max(pnl, at_open)); p_c.append(pnl)
                 break
+            if part_px is not None and not part_done:
+                reached = (h[j] >= part_px) if side == 1 else (l[j] + spread <= part_px)
+                if reached and not (hit_tgt and abs(target - fill) <= abs(part_px - fill)):
+                    pct = xc.partial_pct / 100.0
+                    banked += pct * side * units * (part_px - fill)
+                    frac -= pct
+                    part_done = True
+                    if xc.partial_then_be:
+                        stop = max(stop, fill) if side == 1 else min(stop, fill)
+                        be_done = True
             if hit_tgt:
                 exit_px = target
                 reason = "target"
-                pnl = side * units * (exit_px - fill) - comm
+                pnl = close_pnl(exit_px)
                 p_idx.append(j); p_w.append(min(worst, pnl)); p_b.append(pnl); p_c.append(pnl)
                 break
             # bar closes with the position still open
             if (s.flatten and last[j]) or gap[j] or j == n - 1:
                 exit_px = (c[j] - slip) if side == 1 else (c[j] + spread + slip)
                 reason = "session_end" if (s.flatten and last[j]) else ("gap" if gap[j] else "data_end")
-                pnl = side * units * (exit_px - fill) - comm
+                pnl = close_pnl(exit_px)
                 p_idx.append(j); p_w.append(min(worst, pnl)); p_b.append(best); p_c.append(pnl)
                 break
             p_idx.append(j); p_w.append(worst); p_b.append(best); p_c.append(upnl(c[j]))
@@ -212,7 +240,7 @@ def simulate(F: Features, signals: list[Signal], cfg: Config, strategy: str,
                         stop = max(stop, ref) if side == 1 else min(stop, ref + spread)
             j += 1
 
-        pnl = side * units * (exit_px - fill) - comm
+        pnl = close_pnl(exit_px)
         x_idx = p_idx[-1]
         tr = Trade(
             strategy=strategy, kind=s.kind, side=side,
@@ -226,6 +254,7 @@ def simulate(F: Features, signals: list[Signal], cfg: Config, strategy: str,
             capped=capped, be_moved=be_done, final_stop=stop,
         )
         trades.append(tr)
+        taken[day[e]] += 1
         if pnl < 0:
             losses[day[x_idx]] += 1
         if s.kind == "B":
