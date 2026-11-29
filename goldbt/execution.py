@@ -47,6 +47,9 @@ class Trade:
     path_worst: np.ndarray = field(repr=False)
     path_best: np.ndarray = field(repr=False)
     path_close: np.ndarray = field(repr=False)
+    capped: bool = False          # lot size cut by the leverage limit
+    be_moved: bool = False        # stop was moved to break-even
+    final_stop: float = float("nan")
 
     def row(self) -> dict:
         return {k: getattr(self, k) for k in (
@@ -66,6 +69,8 @@ def simulate(F: Features, signals: list[Signal], cfg: Config, strategy: str,
              news: np.ndarray | None = None) -> list[Trade]:
     x = F.bars
     o, h, l, c = (x[k].to_numpy() for k in ("open", "high", "low", "close"))
+    atr5 = x["atr"].to_numpy() if "atr" in x else np.full(len(x), np.nan)
+    xc = cfg.exits
     up, lo, vw = x["upper"].to_numpy(), x["lower"].to_numpy(), x["vwap"].to_numpy()
     in_s, sid = x["in_session"].to_numpy(), x["sess_id"].to_numpy()
     last, gap = x["sess_last"].to_numpy(), x["gap_after"].to_numpy()
@@ -102,12 +107,15 @@ def simulate(F: Features, signals: list[Signal], cfg: Config, strategy: str,
         if _news_blocked(int(t_ns[e]), news, before_ns, after_ns):
             continue
 
+        stop0 = s.stop
         if side == 1:
             fill = o[e] + spread + slip
-            dist = fill - s.stop
         else:
             fill = o[e] - slip
-            dist = s.stop - fill
+        min_dist = max(rc.min_stop_usd, rc.min_stop_atr * (atr5[i] if not np.isnan(atr5[i]) else 0.0))
+        if min_dist > 0:
+            stop0 = min(stop0, fill - min_dist) if side == 1 else max(stop0, fill + min_dist)
+        dist = (fill - stop0) if side == 1 else (stop0 - fill)
         if dist <= 0:
             continue
         target = s.target
@@ -118,14 +126,22 @@ def simulate(F: Features, signals: list[Signal], cfg: Config, strategy: str,
             cap = cfg.strategy_a.target_cap_r
             if s.kind == "A" and cap is not None and reward > cap * dist:
                 target = fill + side * cap * dist
+        if s.kind == "B" and xc.b_target_r is not None:
+            target = fill + side * xc.b_target_r * dist
         units = risk_usd / dist
+        capped = False
+        if rc.leverage:
+            max_units = rc.initial_balance * rc.leverage / fill
+            if units > max_units:
+                units, capped = max_units, True
         comm = cc.commission_per_lot_usd * units / cc.oz_per_lot
 
         def upnl(bid: float) -> float:
             px = bid if side == 1 else bid + spread
             return side * units * (px - fill) - comm
 
-        stop = s.stop
+        stop = stop0
+        be_done = False
         p_idx, p_w, p_b, p_c = [], [], [], []
         exit_px = np.nan
         reason = ""
@@ -174,6 +190,11 @@ def simulate(F: Features, signals: list[Signal], cfg: Config, strategy: str,
                 p_idx.append(j); p_w.append(min(worst, pnl)); p_b.append(best); p_c.append(pnl)
                 break
             p_idx.append(j); p_w.append(worst); p_b.append(best); p_c.append(upnl(c[j]))
+            if xc.breakeven_at_r is not None and not be_done:
+                fav = (h[j] - fill) if side == 1 else (fill - (l[j] + spread))
+                if fav >= xc.breakeven_at_r * dist:
+                    stop = max(stop, fill) if side == 1 else min(stop, fill)
+                    be_done = True
             if s.trail:
                 if bcfg.trail == "vwap":
                     ref = vw[j]
@@ -195,13 +216,14 @@ def simulate(F: Features, signals: list[Signal], cfg: Config, strategy: str,
         x_idx = p_idx[-1]
         tr = Trade(
             strategy=strategy, kind=s.kind, side=side,
-            signal_time=t_close.iloc[i], entry_time=t_open[e], entry=fill, stop=s.stop,
+            signal_time=t_close.iloc[i], entry_time=t_open[e], entry=fill, stop=stop0,
             target=target, exit_time=t_open[x_idx] if reason in ("stop_gap", "trail")
             else t_close.iloc[x_idx], exit=exit_px, reason=reason, units=units, pnl_usd=pnl,
             r=pnl / risk_usd, mae_r=min(p_w) / risk_usd, mfe_r=max(p_b) / risk_usd,
             level=s.level, retest=s.retest, entry_idx=e, exit_idx=x_idx,
             path_idx=np.asarray(p_idx), path_worst=np.asarray(p_w),
             path_best=np.asarray(p_b), path_close=np.asarray(p_c),
+            capped=capped, be_moved=be_done, final_stop=stop,
         )
         trades.append(tr)
         if pnl < 0:

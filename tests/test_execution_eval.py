@@ -126,3 +126,38 @@ def test_eval_total_drawdown_across_days():
     trades = [_trade(F, 4 * k, [-100], [0], -100) for k in range(4)]
     a = run_attempt(trades, 0, pd.Timestamp(F.bars.trading_day.iat[0]), F, cfg := load_config(), n - 1)
     assert a.status == "fail" and a.reason == "total_dd"
+
+
+# ------------------------------------------------------------ refinements
+def test_leverage_cap_shrinks_lots():
+    F = _features(o=[2000, 2000, 1999], h=[2001, 2001, 1999.5], l=[1999, 1999.5, 1990], c=[2000, 2000, 1995])
+    cfg = _cfg(**{"risk.leverage": 8})
+    (t,) = simulate(F, [Signal(0, 1, 1999.5, 2010.0, "A", False, False, 0, 1)], cfg, "A")
+    assert t.capped
+    assert t.units == pytest.approx(5000 * 8 / 2000)        # 20 oz, not 25/0.5 = 50 oz
+    assert t.r == pytest.approx(-0.4)                        # 20 oz x $0.50 = $10 of a $25 risk
+
+
+def test_min_stop_widens_stop_and_cuts_size():
+    F = _features(o=[2000, 2000, 1999], h=[2001, 2001, 1999.5], l=[1999, 1999.5, 1990], c=[2000, 2000, 1995])
+    cfg = _cfg(**{"risk.min_stop_usd": 5, "strategy_a.min_rr": 0})
+    (t,) = simulate(F, [Signal(0, 1, 1999.5, 2100.0, "A", False, False, 0, 1)], cfg, "A")
+    assert t.stop == pytest.approx(1995.0)
+    assert t.units == pytest.approx(5.0)
+    assert t.r == pytest.approx(-1.0)
+
+
+def test_breakeven_turns_a_loser_into_a_scratch():
+    # up 2R on bar 1, then falls through the original stop
+    F = _features(o=[2000, 2000, 2003], h=[2001, 2004.5, 2003], l=[1999, 1999.9, 1990], c=[2000, 2003, 1991])
+    cfg = _cfg(**{"exits.breakeven_at_r": 1.0})
+    (t,) = simulate(F, [Signal(0, 1, 1998.0, 2100.0, "A", False, False, 0, 1)], cfg, "A")
+    assert t.be_moved and t.reason == "stop"
+    assert t.r == pytest.approx(0.0)
+
+
+def test_b_fixed_target():
+    F = _features(o=[2000, 2000, 2003], h=[2001, 2002, 2007], l=[1999, 1999.5, 2002], c=[2000, 2001, 2006])
+    cfg = _cfg(**{"exits.b_target_r": 2})
+    (t,) = simulate(F, [Signal(0, 1, 1998.0, np.nan, "B", True, True, 0, 0)], cfg, "B")
+    assert t.reason == "target" and t.r == pytest.approx(2.0)

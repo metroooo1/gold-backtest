@@ -288,6 +288,13 @@ def build_features(m1: pd.DataFrame, cfg: Config) -> Features:
         cum = g.groupby("s")[["pv", "v"]].cumsum()
         vwap[np.nonzero(sess_id >= 0)[0]] = (cum["pv"] / cum["v"].replace(0, np.nan)).to_numpy()
 
+    rm0 = _hhmm(sc.daily_reset)
+    tday0 = np.asarray((local + pd.Timedelta(minutes=24 * 60 - rm0)).normalize().tz_localize(None))
+    if sc.vwap_anchor == "globex":
+        gd = pd.DataFrame({"d": tday0, "pv": tp * v, "v": v})
+        cum = gd.groupby("d")[["pv", "v"]].cumsum()
+        vwap = (cum["pv"] / cum["v"].replace(0, np.nan)).to_numpy()
+
     gap_after = np.zeros(len(bars), dtype=bool)
     if len(bars) > 1:
         gaps = (t_open[1:] - t_close[:-1]) > pd.Timedelta(hours=sc.max_gap_hours)

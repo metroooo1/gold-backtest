@@ -31,6 +31,7 @@ class SessionCfg:
     close: str = "16:00"            # session end (B positions are flattened here)
     daily_reset: str = "17:00"      # prop-firm trading-day boundary, in `tz`
     max_gap_hours: float = 6.0      # a bigger gap to the next bar = weekend/holiday
+    vwap_anchor: str = "session"    # "session" (from `open`) or "globex" (from the 18:00 ET daily open, like TradingView)
 
 
 @dataclass
@@ -92,6 +93,15 @@ class RiskCfg:
     risk_pct: float = 0.5           # % of the starting balance risked per trade
     max_losses_per_day: int = 2
     one_position_at_a_time: bool = True
+    leverage: float | None = None   # e.g. 8 -> position value capped at 8 x balance (smaller lots if needed)
+    min_stop_atr: float = 0.0       # stop at least this many 5m ATRs from entry (wider stop = smaller lots)
+    min_stop_usd: float = 0.0       # ... and at least this many dollars
+
+
+@dataclass
+class ExitCfg:
+    breakeven_at_r: float | None = None  # move the stop to entry once a candle has been this many R in profit
+    b_target_r: float | None = None      # fixed take profit for B trades at N R (they still trail too)
 
 
 @dataclass
@@ -138,6 +148,7 @@ class Config:
     strategy_a: StratACfg = field(default_factory=StratACfg)
     strategy_b: StratBCfg = field(default_factory=StratBCfg)
     risk: RiskCfg = field(default_factory=RiskCfg)
+    exits: ExitCfg = field(default_factory=ExitCfg)
     costs: CostCfg = field(default_factory=CostCfg)
     prop: PropCfg = field(default_factory=PropCfg)
     news: NewsCfg = field(default_factory=NewsCfg)
