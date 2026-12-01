@@ -1,0 +1,374 @@
+//@version=6
+// Gold Desk Levels — draws the Gold Desk map on a live TradingView chart.
+// Noise band, VWAP, yesterday's volume profile with POC / VAH / VAL, today's developing POC,
+// previous day / overnight / previous week highs and lows, supply and demand zones that price
+// left fast and far, the trade window and the peak-volume hours, a status box and alerts.
+// Built for XAUUSD on 1-30 minute charts. Session times are New York time; the status box shows UK time.
+indicator("Gold Desk Levels", shorttitle = "Gold Desk", overlay = true, max_boxes_count = 500, max_lines_count = 100, max_labels_count = 100, max_bars_back = 1000)
+
+// ───────────────────────────── inputs
+string TZ_NY = "America/New_York"
+
+string gS = "Sessions (New York time)"
+string sessCore   = input.session("0830-1600", "Noise-band session", group = gS)
+string sessWindow = input.session("0900-1200", "Your trade window", group = gS)
+string sessPeak   = input.session("0820-1130", "Peak volume", group = gS)
+string sessON     = input.session("1800-0830", "Overnight range", group = gS)
+bool   showWindow = input.bool(true, "Shade trade window", group = gS)
+bool   showPeak   = input.bool(true, "Shade peak volume", group = gS)
+
+string gB = "Noise band"
+bool  showBand = input.bool(true, "Show noise band", group = gB)
+int   bandLook = input.int(14, "Lookback sessions", minval = 5, maxval = 30, group = gB)
+float bandMult = input.float(1.5, "Width multiplier", minval = 0.5, step = 0.1, group = gB)
+int   warmup   = input.int(30, "Warm-up minutes after the open", minval = 0, maxval = 120, group = gB)
+bool  gapAdj   = input.bool(true, "Widen by the gap to the previous close", group = gB)
+
+string gV = "Volume profile"
+bool  showVA    = input.bool(true, "Yesterday's POC, VAH and VAL", group = gV)
+bool  showHist  = input.bool(true, "Yesterday's profile histogram", group = gV)
+bool  showDPOC  = input.bool(true, "Today's developing POC", group = gV)
+float vaPct     = input.float(70, "Value area (%)", minval = 50, maxval = 95, group = gV) / 100.0
+float binSz     = input.float(0.5, "Price step ($)", minval = 0.01, step = 0.1, group = gV)
+int   histRows  = input.int(40, "Histogram rows", minval = 10, maxval = 120, group = gV)
+int   histWidth = input.int(40, "Histogram width (bars)", minval = 10, maxval = 200, group = gV)
+
+string gL = "Highs, lows and VWAP"
+bool showPD   = input.bool(true, "Previous day high and low", group = gL)
+bool showON   = input.bool(true, "Overnight high and low", group = gL)
+bool showPW   = input.bool(true, "Previous week high and low", group = gL)
+bool showVWAP = input.bool(true, "VWAP (restarts each day)", group = gL)
+
+string gZ = "Supply and demand zones"
+bool   showZones  = input.bool(true, "Show zones", group = gZ)
+string zoneTf     = input.timeframe("60", "Find zones on", group = gZ)
+float  zoneMult   = input.float(3.0, "Price left at least (x ATR)", minval = 1.0, step = 0.5, group = gZ)
+int    zoneBars   = input.int(5, "...within this many bars", minval = 2, maxval = 10, group = gZ)
+int    zoneMaxRt  = input.int(2, "Remove after retest number", minval = 1, maxval = 5, group = gZ)
+int    zoneMax    = input.int(12, "Most zones on the chart", minval = 2, maxval = 40, group = gZ)
+
+string gC = "Colours"
+color cBand  = input.color(#d9b15c, "Noise band", group = gC)
+color cVWAP  = input.color(#a990e8, "VWAP", group = gC)
+color cValue = input.color(#e6a645, "Value area", group = gC)
+color cRef   = input.color(#9ba0a9, "Highs and lows", group = gC)
+color cSup   = input.color(#e4645f, "Supply", group = gC)
+color cDem   = input.color(#4cb985, "Demand", group = gC)
+color cWin   = input.color(#74a9e6, "Trade window", group = gC)
+
+// ───────────────────────────── sessions and shading
+bool intraday = timeframe.isintraday and timeframe.in_seconds() <= 1800
+bool inCore   = not na(time(timeframe.period, sessCore, TZ_NY))
+bool inWin    = not na(time(timeframe.period, sessWindow, TZ_NY))
+bool inPeak   = not na(time(timeframe.period, sessPeak, TZ_NY))
+bool inON     = not na(time(timeframe.period, sessON, TZ_NY))
+bool newDay   = timeframe.change("1D")
+
+bgcolor(intraday and showWindow and inWin ? color.new(cWin, 90) : na, title = "Trade window")
+bgcolor(intraday and showPeak and inPeak and not inWin ? color.new(cBand, 95) : na, title = "Peak volume")
+
+// ───────────────────────────── VWAP
+float vw = ta.vwap(hlc3)
+plot(showVWAP ? vw : na, "VWAP", color = cVWAP, linewidth = 2)
+
+// ───────────────────────────── day, overnight and week highs and lows
+var float dHi = na
+var float dLo = na
+var float pdh = na
+var float pdl = na
+var float onHi = na
+var float onLo = na
+var float onHiDone = na
+var float onLoDone = na
+
+if newDay
+    pdh := dHi
+    pdl := dLo
+    dHi := high
+    dLo := low
+    onHi := na
+    onLo := na
+    onHiDone := na
+    onLoDone := na
+else
+    dHi := na(dHi) ? high : math.max(dHi, high)
+    dLo := na(dLo) ? low : math.min(dLo, low)
+
+if inON
+    onHi := na(onHi) ? high : math.max(onHi, high)
+    onLo := na(onLo) ? low : math.min(onLo, low)
+if inON[1] and not inON
+    onHiDone := onHi
+    onLoDone := onLo
+
+[pwh, pwl] = request.security(syminfo.tickerid, "1W", [high[1], low[1]], lookahead = barmerge.lookahead_on)
+
+plot(showPD and not newDay ? pdh : na, "Previous day high", color = cRef, linewidth = 1, style = plot.style_linebr)
+plot(showPD and not newDay ? pdl : na, "Previous day low", color = cRef, linewidth = 1, style = plot.style_linebr)
+plot(showON and intraday ? onHiDone : na, "Overnight high", color = color.new(cRef, 35), linewidth = 1, style = plot.style_linebr)
+plot(showON and intraday ? onLoDone : na, "Overnight low", color = color.new(cRef, 35), linewidth = 1, style = plot.style_linebr)
+plot(showPW and pwh == pwh[1] ? pwh : na, "Previous week high", color = color.new(cRef, 20), linewidth = 2, style = plot.style_linebr)
+plot(showPW and pwl == pwl[1] ? pwl : na, "Previous week low", color = color.new(cRef, 20), linewidth = 2, style = plot.style_linebr)
+
+// ───────────────────────────── volume profile (each trading day)
+int N = 2400
+var array<float> bins = array.new<float>(N, 0.0)
+var float vpBase = na
+var float dpocPx = na
+var float dMaxV = 0.0
+var float yPoc = na
+var float yVah = na
+var float yVal = na
+var array<box> histBoxes = array.new<box>()
+float vol = na(volume) or volume <= 0 ? 1.0 : volume
+
+f_valueArea() =>
+    float total = array.sum(bins)
+    float mx = array.max(bins)
+    int pocI = array.indexof(bins, mx)
+    int lo = pocI
+    int hi = pocI
+    float acc = mx
+    while acc < vaPct * total and (lo > 0 or hi < N - 1)
+        float up = hi < N - 1 ? array.get(bins, hi + 1) : -1.0
+        float dn = lo > 0 ? array.get(bins, lo - 1) : -1.0
+        if up >= dn
+            hi += 1
+            acc += up
+        else
+            lo -= 1
+            acc += dn
+    [vpBase + (pocI + 0.5) * binSz, vpBase + (hi + 1) * binSz, vpBase + lo * binSz]
+
+if newDay or na(vpBase)
+    if not na(vpBase) and array.sum(bins) > 0
+        [p, vh, vl] = f_valueArea()
+        yPoc := p
+        yVah := vh
+        yVal := vl
+        if showHist and intraday and not na(pdh) and not na(pdl) and pdh > pdl
+            for b in histBoxes
+                box.delete(b)
+            array.clear(histBoxes)
+            float rowH = (pdh - pdl) / histRows
+            array<float> rowsV = array.new<float>(histRows, 0.0)
+            int i0 = math.max(0, int(math.floor((pdl - vpBase) / binSz)))
+            int i1 = math.min(N - 1, int(math.floor((pdh - vpBase) / binSz)))
+            if i1 >= i0
+                for i = i0 to i1
+                    float px = vpBase + (i + 0.5) * binSz
+                    int r = math.min(histRows - 1, math.max(0, int(math.floor((px - pdl) / rowH))))
+                    array.set(rowsV, r, array.get(rowsV, r) + array.get(bins, i))
+            float mxr = array.max(rowsV)
+            if mxr > 0
+                for r = 0 to histRows - 1
+                    float rv = array.get(rowsV, r)
+                    if rv > 0
+                        int w = math.max(1, int(math.round(histWidth * rv / mxr)))
+                        float top = pdl + (r + 1) * rowH
+                        float bot = pdl + r * rowH
+                        bool inVA = bot >= yVal - binSz and top <= yVah + binSz
+                        array.push(histBoxes, box.new(bar_index, top, bar_index + w, bot, border_color = color(na), bgcolor = color.new(inVA ? cValue : cRef, inVA ? 72 : 85)))
+    array.fill(bins, 0.0)
+    vpBase := open - N * binSz / 2.0
+    dMaxV := 0.0
+    dpocPx := na
+
+if not na(vpBase)
+    int lo = math.max(0, int(math.floor((low - vpBase) / binSz)))
+    int hi = math.min(N - 1, int(math.floor((high - vpBase) / binSz)))
+    if hi >= lo
+        float per = vol / (hi - lo + 1)
+        for i = lo to hi
+            float nv = array.get(bins, i) + per
+            array.set(bins, i, nv)
+            if nv > dMaxV
+                dMaxV := nv
+                dpocPx := vpBase + (i + 0.5) * binSz
+
+plot(showVA and not newDay ? yPoc : na, "Yesterday POC", color = cValue, linewidth = 2, style = plot.style_linebr)
+plot(showVA and not newDay ? yVah : na, "Yesterday VAH", color = color.new(cValue, 30), linewidth = 1, style = plot.style_linebr)
+plot(showVA and not newDay ? yVal : na, "Yesterday VAL", color = color.new(cValue, 30), linewidth = 1, style = plot.style_linebr)
+plot(showDPOC and intraday and not newDay ? dpocPx : na, "Developing POC", color = color.new(cValue, 55), linewidth = 1, style = plot.style_linebr)
+
+// ───────────────────────────── noise band (Zarattini, Aziz and Barbon style)
+int MAXSLOT = 600
+var matrix<float> moves = matrix.new<float>(bandLook, MAXSLOT, na)
+var int rowPtr = -1
+var float sOpen = na
+var float sRef = na
+var int sStartT = na
+bool sessStart = inCore and not inCore[1]
+if sessStart and intraday
+    rowPtr := (rowPtr + 1) % bandLook
+    for c = 0 to MAXSLOT - 1
+        matrix.set(moves, rowPtr, c, na)
+    sOpen := open
+    sRef := close[1]
+    sStartT := time
+
+float upperB = na
+float lowerB = na
+if inCore and intraday and rowPtr >= 0 and not na(sOpen)
+    int slot = int((time - sStartT) / 60000)
+    if slot >= 0 and slot < MAXSLOT
+        matrix.set(moves, rowPtr, slot, math.abs(close / sOpen - 1))
+        float sum = 0.0
+        int cnt = 0
+        for r = 0 to bandLook - 1
+            if r != rowPtr
+                float m = matrix.get(moves, r, slot)
+                if not na(m)
+                    sum += m
+                    cnt += 1
+        if cnt >= math.max(3, int(bandLook * 0.8)) and slot >= warmup
+            float sig = sum / cnt
+            float topRef = gapAdj ? math.max(sOpen, sRef) : sOpen
+            float botRef = gapAdj ? math.min(sOpen, sRef) : sOpen
+            upperB := topRef * (1 + bandMult * sig)
+            lowerB := botRef * (1 - bandMult * sig)
+
+var int bState = 0
+if sessStart
+    bState := 0
+bool brkUp = not na(upperB) and close > upperB and bState != 1
+bool brkDn = not na(lowerB) and close < lowerB and bState != -1
+if brkUp
+    bState := 1
+if brkDn
+    bState := -1
+
+plot(showBand ? upperB : na, "Noise band upper", color = cBand, linewidth = 1, style = plot.style_linebr)
+plot(showBand ? lowerB : na, "Noise band lower", color = cBand, linewidth = 1, style = plot.style_linebr)
+plotshape(showBand and brkUp, "Close above the band", shape.triangleup, location.belowbar, cDem, size = size.tiny)
+plotshape(showBand and brkDn, "Close below the band", shape.triangledown, location.abovebar, cSup, size = size.tiny)
+
+// ───────────────────────────── supply and demand zones
+// Evaluated on closed bars of the zone timeframe only (every value is offset by at least one bar), so it doesn't repaint.
+f_zone(int k, float mult) =>
+    float a = ta.atr(14)
+    float hc = high[k + 1]
+    float lc = low[k + 1]
+    float oc = open[k + 1]
+    float cc = close[k + 1]
+    float ac = a[k + 1]
+    float fHi = ta.highest(high, k)[1]
+    float fLo = ta.lowest(low, k)[1]
+    bool sup = hc >= high[k + 2] and hc >= fHi and hc - math.min(lc, fLo) >= mult * ac
+    bool dem = lc <= low[k + 2] and lc <= fLo and math.max(hc, fHi) - lc >= mult * ac
+    float depS = (hc - math.min(lc, fLo)) / ac
+    float depD = (math.max(hc, fHi) - lc) / ac
+    [sup, dem, hc, math.max(oc, cc), math.min(oc, cc), lc, time[k + 1], depS, depD]
+
+[zSup, zDem, zH, zBT, zBB, zL, zT, zDepS, zDepD] = request.security(syminfo.tickerid, zoneTf, f_zone(zoneBars, zoneMult), lookahead = barmerge.lookahead_on)
+
+var array<box>   zBox   = array.new<box>()
+var array<float> zTop   = array.new<float>()
+var array<float> zBot   = array.new<float>()
+var array<int>   zSide  = array.new<int>()
+var array<int>   zRt    = array.new<int>()
+var array<bool>  zTouch = array.new<bool>()
+var array<float> zDep   = array.new<float>()
+var int lastZT = 0
+
+f_zText(int side, float dep, int rt) =>
+    (side == 1 ? "Supply" : "Demand") + " · left " + str.tostring(dep, "#.0") + "x ATR · " + (rt == 0 ? "fresh" : "retest " + str.tostring(rt))
+
+f_zDelete(int i) =>
+    box.delete(array.get(zBox, i))
+    array.remove(zBox, i)
+    array.remove(zTop, i)
+    array.remove(zBot, i)
+    array.remove(zSide, i)
+    array.remove(zRt, i)
+    array.remove(zTouch, i)
+    array.remove(zDep, i)
+
+f_zAdd(int side, float top, float bot, int t, float dep) =>
+    color c = side == 1 ? cSup : cDem
+    array.push(zBox, box.new(t, top, time, bot, xloc = xloc.bar_time, extend = extend.right, border_color = color.new(c, 40), bgcolor = color.new(c, 85), text = f_zText(side, dep, 0), text_color = color.new(c, 10), text_size = size.small, text_halign = text.align_right, text_valign = text.align_top))
+    array.push(zTop, top)
+    array.push(zBot, bot)
+    array.push(zSide, side)
+    array.push(zRt, 0)
+    array.push(zTouch, false)
+    array.push(zDep, dep)
+
+if showZones and not na(zT) and zT != lastZT and (zSup or zDem)
+    lastZT := zT
+    if zSup
+        f_zAdd(1, zH, zBT, zT, zDepS)
+    if zDem
+        f_zAdd(-1, zBB, zL, zT, zDepD)
+    while array.size(zBox) > zoneMax
+        f_zDelete(0)
+
+bool zoneHit = false
+int nZ = array.size(zBox)
+if nZ > 0
+    for i = nZ - 1 to 0
+        float t = array.get(zTop, i)
+        float b = array.get(zBot, i)
+        int sd = array.get(zSide, i)
+        bool touchNow = high >= b and low <= t
+        bool wasTouch = array.get(zTouch, i)
+        int rt = array.get(zRt, i)
+        if touchNow and not wasTouch
+            rt += 1
+            array.set(zRt, i, rt)
+            if rt <= zoneMaxRt
+                zoneHit := true
+                box.set_text(array.get(zBox, i), f_zText(sd, array.get(zDep, i), rt))
+        array.set(zTouch, i, touchNow)
+        bool broken = sd == 1 ? close > t : close < b
+        if broken or rt > zoneMaxRt
+            f_zDelete(i)
+
+// ───────────────────────────── right-hand labels and status box
+var array<label> rLabs = array.new<label>()
+f_rLab(float p, string name, color c) =>
+    label.new(bar_index + 2, p, name + "  " + str.tostring(p, "#,##0.00"), style = label.style_label_left, color = color(na), textcolor = c, size = size.small)
+
+var table tb = table.new(position.top_right, 2, 6, bgcolor = color.new(#12151a, 5), border_color = #2e3440, border_width = 1, frame_color = #2e3440, frame_width = 1)
+
+if barstate.islast
+    for l in rLabs
+        label.delete(l)
+    array.clear(rLabs)
+    if showVA and not na(yPoc)
+        array.push(rLabs, f_rLab(yPoc, "yPOC", cValue))
+        array.push(rLabs, f_rLab(yVah, "yVAH", cValue))
+        array.push(rLabs, f_rLab(yVal, "yVAL", cValue))
+    if showPD and not na(pdh)
+        array.push(rLabs, f_rLab(pdh, "PDH", cRef))
+        array.push(rLabs, f_rLab(pdl, "PDL", cRef))
+    if showON and intraday and not na(onHiDone)
+        array.push(rLabs, f_rLab(onHiDone, "ONH", cRef))
+        array.push(rLabs, f_rLab(onLoDone, "ONL", cRef))
+    if showPW and not na(pwh)
+        array.push(rLabs, f_rLab(pwh, "PWH", cRef))
+        array.push(rLabs, f_rLab(pwl, "PWL", cRef))
+    if showVWAP
+        array.push(rLabs, f_rLab(vw, "VWAP", cVWAP))
+
+    string bandTxt = not intraday ? "use a 1-30 min chart" : na(upperB) ? (inCore ? "warming up" : "outside session") : close > upperB ? "above: trend up" : close < lowerB ? "below: trend down" : "inside: range"
+    string valTxt = na(yVah) ? "–" : close > yVah ? "above yesterday's value" : close < yVal ? "below yesterday's value" : "inside yesterday's value"
+    color bandCol = na(upperB) ? cRef : close > upperB ? cDem : close < lowerB ? cSup : cBand
+    table.cell(tb, 0, 0, "Gold Desk", text_color = cBand, text_size = size.small, text_halign = text.align_left)
+    table.cell(tb, 1, 0, str.format_time(timenow, "HH:mm", "Europe/London") + " UK", text_color = color.white, text_size = size.small, text_halign = text.align_right)
+    table.cell(tb, 0, 1, "Trade window", text_color = cRef, text_size = size.small, text_halign = text.align_left)
+    table.cell(tb, 1, 1, inWin ? "open" : "closed", text_color = inWin ? cWin : cRef, text_size = size.small, text_halign = text.align_right)
+    table.cell(tb, 0, 2, "Noise band", text_color = cRef, text_size = size.small, text_halign = text.align_left)
+    table.cell(tb, 1, 2, bandTxt, text_color = bandCol, text_size = size.small, text_halign = text.align_right)
+    table.cell(tb, 0, 3, "Value", text_color = cRef, text_size = size.small, text_halign = text.align_left)
+    table.cell(tb, 1, 3, valTxt, text_color = cValue, text_size = size.small, text_halign = text.align_right)
+    table.cell(tb, 0, 4, "Zones", text_color = cRef, text_size = size.small, text_halign = text.align_left)
+    table.cell(tb, 1, 4, str.tostring(array.size(zBox)) + " active", text_color = cRef, text_size = size.small, text_halign = text.align_right)
+    table.cell(tb, 0, 5, "VWAP", text_color = cRef, text_size = size.small, text_halign = text.align_left)
+    table.cell(tb, 1, 5, close > vw ? "price above" : "price below", text_color = cVWAP, text_size = size.small, text_halign = text.align_right)
+
+// ───────────────────────────── alerts
+alertcondition(brkUp, "Trend day up", "Gold closed above the noise band: possible trend day up")
+alertcondition(brkDn, "Trend day down", "Gold closed below the noise band: possible trend day down")
+alertcondition(zoneHit, "Zone touched", "Gold touched a fresh supply or demand zone")
+alertcondition(ta.cross(close, yVah) or ta.cross(close, yVal), "Value edge", "Gold crossed yesterday's value area high or low")
