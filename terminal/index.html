@@ -1,0 +1,922 @@
+<title>Gold Desk</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+  /* Layout: a narrow-to-medium terminal column built to sit beside a TradingView window.
+     Header with clocks and a 24h UK session strip, then four tabs. Dark-first, one visual world. */
+  :root {
+    --bg: #0c0e11; --panel: #13161b; --panel-2: #191d24; --line: #262b34; --line-2: #313744;
+    --fg: #ebe8e1; --muted: #8c919b; --dim: #5d636e;
+    --gold: #d8ae57; --gold-soft: rgba(216, 174, 87, 0.14);
+    --up: #46b583; --up-soft: rgba(70, 181, 131, 0.16);
+    --down: #e2625e; --down-soft: rgba(226, 98, 94, 0.16);
+    --warn: #e3a440; --info: #6fa8e6; --info-soft: rgba(111, 168, 230, 0.14);
+    --violet: #a58be6;
+    --font-ui: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-num: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+    --font-brand: "Instrument Serif", Georgia, "Times New Roman", serif;
+    --r: 10px;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--fg); font-family: var(--font-ui); font-size: 14px; line-height: 1.45;
+         padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 40px; }
+  body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  .num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
+  .dim { color: var(--dim); }
+  .up { color: var(--up); } .down { color: var(--down); } .gold { color: var(--gold); } .warn { color: var(--warn); }
+  h2 { font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin: 0; }
+  h3 { font-size: 15px; margin: 0; font-weight: 600; text-wrap: balance; }
+  p { margin: 0; }
+  a { color: var(--info); }
+  .wrap { max-width: 1040px; margin: 0 auto; display: grid; gap: 14px; }
+  .stack { display: grid; gap: 14px; min-width: 0; }
+
+  /* header */
+  .top { background: var(--bg); padding-top: 12px; display: grid; gap: 10px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+  .brand { font-family: var(--font-brand); font-size: 26px; line-height: 1; letter-spacing: 0.01em; }
+  .brand b { color: var(--gold); font-weight: 400; }
+  .clock { display: grid; line-height: 1.1; }
+  .clock .t { font-family: var(--font-num); font-size: 22px; font-weight: 500; }
+  .clock .t.small { font-size: 15px; color: var(--muted); }
+  .clock .l { font-size: 11px; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; }
+  .spacer { flex: 1; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--panel); font-size: 12.5px; white-space: nowrap; }
+  .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
+  .chip.live .dot { background: var(--up); box-shadow: 0 0 0 3px var(--up-soft); }
+  .chip.hot { border-color: var(--gold); color: var(--gold); }
+  .chip.hot .dot { background: var(--gold); }
+  .strip { position: relative; }
+  .strip svg { display: block; width: 100%; height: auto; }
+  .strip text { font-family: var(--font-num); font-size: 19px; fill: var(--muted); }
+  .strip-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .strip-legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .strip-legend .sw { width: 12px; height: 8px; border-radius: 2px; display: inline-block; }
+  .sw.asia { background: #3a4150; } .sw.london { background: #4f6c94; } .sw.ny { background: #7a5d2c; }
+  .sw.peak { background: rgba(216, 174, 87, 0.35); } .sw.win { border: 2px solid var(--gold); height: 10px; }
+  .tabs { display: flex; gap: 4px; overflow-x: auto; }
+  .tab { background: none; border: 1px solid transparent; border-radius: 8px; padding: 6px 12px; color: var(--muted); cursor: pointer; font-weight: 600; white-space: nowrap; }
+  .tab[aria-selected="true"] { color: var(--fg); background: var(--panel-2); border-color: var(--line-2); }
+  .tab:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+
+  /* panels */
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; display: grid; gap: 10px; min-width: 0; align-content: start; }
+  .grid2 { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.02em; border: 1px solid var(--line-2); color: var(--muted); }
+  .pill.high, .pill.bearish, .pill.loss, .pill.supply { color: var(--down); border-color: rgba(226, 98, 94, 0.5); background: var(--down-soft); }
+  .pill.bullish, .pill.win, .pill.demand { color: var(--up); border-color: rgba(70, 181, 131, 0.5); background: var(--up-soft); }
+  .pill.medium, .pill.open { color: var(--warn); border-color: rgba(227, 164, 64, 0.5); }
+  .pill.neutral, .pill.breakeven { color: var(--info); border-color: rgba(111, 168, 230, 0.5); background: var(--info-soft); }
+  .pill.grade-A { color: var(--gold); border-color: var(--gold); background: var(--gold-soft); }
+  .empty { border: 1px dashed var(--line-2); border-radius: var(--r); padding: 22px; color: var(--muted); display: grid; gap: 6px; }
+  .empty b { color: var(--fg); }
+  .bias { display: grid; gap: 8px; }
+  .bias .head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .bias .dir { font-family: var(--font-brand); font-size: 34px; line-height: 1; }
+  .conv { display: inline-flex; gap: 4px; }
+  .conv i { width: 18px; height: 5px; border-radius: 3px; background: var(--line-2); }
+  .conv i.on { background: var(--gold); }
+  .list { display: grid; gap: 0; }
+  .li { display: grid; gap: 3px; padding: 10px 0; border-top: 1px solid var(--line); min-width: 0; }
+  .li:first-child { border-top: 0; padding-top: 0; }
+  .ev { display: grid; grid-template-columns: 58px 1fr auto; gap: 10px; align-items: start; }
+  .ev .when { font-family: var(--font-num); font-size: 15px; }
+  .ev.past { opacity: 0.45; }
+  .prose { display: grid; gap: 8px; max-width: 68ch; }
+  .scen { border-left: 3px solid var(--line-2); padding: 2px 0 2px 12px; display: grid; gap: 4px; }
+  .scen.short { border-color: var(--down); } .scen.long { border-color: var(--up); }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; text-align: right; font-family: var(--font-num); }
+
+  /* levels */
+  .ladder { position: relative; }
+  .ladder svg { display: block; width: 100%; height: auto; }
+  .ladder text { font-family: var(--font-num); font-size: 11px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { font-size: 11.5px; color: var(--muted); font-weight: 600; letter-spacing: 0.03em; }
+  td.r, th.r { text-align: right; }
+  .tw { overflow-x: auto; }
+  .field { display: grid; gap: 4px; min-width: 0; }
+  .field label, .lab { font-size: 12px; color: var(--muted); }
+  input[type="text"], input[type="number"], input[type="date"], input[type="time"], select, textarea {
+    background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 8px; padding: 7px 10px; width: 100%; min-width: 0; }
+  textarea { resize: vertical; min-height: 70px; }
+  .btn { background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 8px; padding: 7px 14px; cursor: pointer; font-weight: 600; }
+  .btn:hover { border-color: var(--muted); }
+  .btn.primary { background: var(--gold); color: #17130a; border-color: var(--gold); }
+  .btn.primary:hover { filter: brightness(1.07); }
+  .btn.ghost { background: none; }
+  .btn:disabled { opacity: 0.5; cursor: default; }
+  .formgrid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+  .seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; }
+  .seg button { background: none; border: 0; padding: 6px 12px; cursor: pointer; color: var(--muted); font-weight: 600; }
+  .seg button[aria-pressed="true"] { background: var(--panel-2); color: var(--fg); }
+  .seg button.long[aria-pressed="true"] { color: var(--up); }
+  .seg button.short[aria-pressed="true"] { color: var(--down); }
+  .checks { display: grid; gap: 6px; }
+  .checks label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+  .checks input { margin-top: 3px; accent-color: var(--gold); }
+  .stats { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 12px; display: grid; gap: 2px; }
+  .stat .v { font-family: var(--font-num); font-size: 20px; }
+  .stat .k { font-size: 11.5px; color: var(--muted); }
+  .trade { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .trade:first-child { border-top: 0; }
+  .trade .top-line { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+  .trade img { max-width: 100%; border-radius: 8px; border: 1px solid var(--line); }
+  .trade details summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+  .note { font-size: 12.5px; color: var(--muted); }
+
+  /* chat */
+  .chat { display: grid; gap: 12px; }
+  .msgs { display: grid; gap: 12px; }
+  .msg { padding: 12px 14px; border-radius: var(--r); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+  .msg.user { background: var(--panel-2); border: 1px solid var(--line-2); justify-self: end; max-width: 88%; }
+  .msg.ai { background: var(--panel); border: 1px solid var(--line); }
+  .msg.ai .who { color: var(--gold); font-size: 12px; font-weight: 700; display: block; margin-bottom: 4px; letter-spacing: 0.04em; }
+  .prompts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .prompts button { background: var(--panel); border: 1px solid var(--line-2); border-radius: 999px; padding: 5px 12px; cursor: pointer; font-size: 12.5px; color: var(--fg); }
+  .prompts button:hover { border-color: var(--gold); }
+  .composer { display: grid; gap: 8px; }
+  .composer .row { justify-content: space-between; }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: no-preference) { .chip.live .dot { transition: box-shadow 0.4s; } }
+</style>
+
+<div class="wrap">
+  <header class="top" id="top">
+    <div class="bar">
+      <div class="brand">Gold <b>Desk</b></div>
+      <div class="clock"><span class="t num" id="clk-uk">--:--:--</span><span class="l">UK time</span></div>
+      <div class="clock"><span class="t small num" id="clk-ny">--:--</span><span class="l">New York</span></div>
+      <div class="spacer"></div>
+      <span class="chip" id="sess-chip"><span class="dot"></span><span id="sess-text">Loading sessions…</span></span>
+      <span class="chip" id="next-chip"><span class="muted">Next</span> <span id="next-text">–</span></span>
+    </div>
+    <div class="strip" id="strip" aria-label="Today's sessions in UK time"></div>
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button class="tab" role="tab" id="tab-today" aria-selected="true" aria-controls="view-today">Today</button>
+      <button class="tab" role="tab" id="tab-levels" aria-selected="false" aria-controls="view-levels">Levels</button>
+      <button class="tab" role="tab" id="tab-journal" aria-selected="false" aria-controls="view-journal">Journal</button>
+      <button class="tab" role="tab" id="tab-ai" aria-selected="false" aria-controls="view-ai">Assistant</button>
+    </nav>
+  </header>
+
+  <!-- TODAY -->
+  <section id="view-today" role="tabpanel" aria-labelledby="tab-today" class="stack">
+    <div class="row">
+      <h2>Morning brief</h2>
+      <span class="spacer"></span>
+      <label class="lab" for="brief-pick">Day</label>
+      <select id="brief-pick" style="width:auto"></select>
+    </div>
+    <div id="brief-empty" class="empty">
+      <b>No brief yet.</b>
+      <span>A new brief lands here at 07:12 UK every weekday: market story, today's calendar in UK time, levels and a plan. To get one now, ask Claude in the chat where you set this up to "run the gold brief now".</span>
+    </div>
+    <div id="brief" class="stack" hidden>
+      <div class="grid2">
+        <div class="card bias" id="bias-card">
+          <h2>Bias</h2>
+          <div class="head"><span class="dir" id="b-dir"></span><span class="conv" id="b-conv" aria-label="Conviction"></span><span class="muted" id="b-conv-l"></span></div>
+          <h3 id="b-head"></h3>
+          <p class="muted" id="b-why"></p>
+          <p class="note" id="b-day"></p>
+        </div>
+        <div class="card">
+          <div class="row"><h2>Calendar, UK time</h2><span class="spacer"></span><span class="note">No new trades 15 min either side of high impact</span></div>
+          <div class="list" id="cal"></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>What price is doing</h2>
+        <div class="prose" id="structure"></div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <h2>Plan for the window</h2>
+          <div class="list" id="scen"></div>
+        </div>
+        <div class="card">
+          <h2>Market story</h2>
+          <div class="list" id="drivers"></div>
+        </div>
+      </div>
+      <div class="card" id="watch-card">
+        <h2>Watch out for</h2>
+        <ul class="prose" id="watch" style="margin:0;padding-left:18px"></ul>
+      </div>
+      <p class="note" id="brief-meta"></p>
+    </div>
+  </section>
+
+  <!-- LEVELS -->
+  <section id="view-levels" role="tabpanel" aria-labelledby="tab-levels" class="stack" hidden>
+    <div class="card">
+      <div class="row">
+        <h2>Today's map</h2>
+        <span class="spacer"></span>
+        <div class="seg" role="group" aria-label="Show prices as">
+          <button type="button" id="px-spot" aria-pressed="true">My XAUUSD</button>
+          <button type="button" id="px-fut" aria-pressed="false">Futures</button>
+        </div>
+      </div>
+      <div class="formgrid">
+        <div class="field"><label for="offset">Offset: GC1! minus your XAUUSD</label><input type="number" id="offset" step="0.1" inputmode="decimal" placeholder="e.g. 18.4"></div>
+        <div class="field"><span class="lab">How to get it</span><span class="note">In TradingView, read COMEX:GC1! and your XAUUSD at the same moment and subtract. Do it once each morning.</span></div>
+      </div>
+      <div class="row" id="ctx-chips"></div>
+    </div>
+    <div id="lv-empty" class="empty" hidden><b>No levels yet.</b><span>Levels arrive with the morning brief.</span></div>
+    <div class="grid2" id="lv-body">
+      <div class="card">
+        <h2>Ladder</h2>
+        <div class="ladder" id="ladder" role="img" aria-label="Today's levels on a price ladder around the current price"></div>
+        <p class="note">Red: supply. Green: demand. Gold outline: grade A. Orange: yesterday's value area. Grey: highs and lows. Violet: unfilled gaps.</p>
+      </div>
+      <div class="card">
+        <div class="row"><h2>All levels</h2><span class="spacer"></span><button type="button" class="btn ghost" id="copy-lv">Copy list</button></div>
+        <div class="tw"><table><thead><tr><th>Level</th><th class="r">Price</th><th class="r">Away</th><th>Note</th></tr></thead><tbody id="lv-rows"></tbody></table></div>
+        <p class="note" id="copy-note" aria-live="polite"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- JOURNAL -->
+  <section id="view-journal" role="tabpanel" aria-labelledby="tab-journal" class="stack" hidden>
+    <div id="j-off" class="empty" hidden><b>The journal needs you signed in.</b><span>Your trades are saved privately to your account, so open this page while signed in to claude.ai.</span></div>
+    <div id="j-on" class="stack">
+      <div class="stats" id="j-stats"></div>
+      <div class="card" id="j-form">
+        <div class="row"><h2 id="j-form-title">Log a trade</h2><span class="spacer"></span><button type="button" class="btn ghost" id="j-reset">Clear</button></div>
+        <div class="formgrid">
+          <div class="field"><label for="f-date">Date</label><input type="date" id="f-date"></div>
+          <div class="field"><label for="f-time">Time (UK)</label><input type="time" id="f-time"></div>
+          <div class="field"><span class="lab">Side</span>
+            <div class="seg" role="group" aria-label="Side"><button type="button" class="long" id="f-long" aria-pressed="false">Long</button><button type="button" class="short" id="f-short" aria-pressed="true">Short</button></div></div>
+          <div class="field"><label for="f-setup">Setup</label><select id="f-setup"><option value="B">B · Breakout retest</option><option value="A">A · Pullback to a level</option><option value="other">Other</option></select></div>
+        </div>
+        <div class="formgrid">
+          <div class="field"><label for="f-entry">Entry</label><input type="number" id="f-entry" step="0.01" inputmode="decimal"></div>
+          <div class="field"><label for="f-stop">Stop loss</label><input type="number" id="f-stop" step="0.01" inputmode="decimal"></div>
+          <div class="field"><label for="f-tp">Take profit</label><input type="number" id="f-tp" step="0.01" inputmode="decimal"></div>
+          <div class="field"><label for="f-lots">Lots</label><input type="number" id="f-lots" step="0.001" inputmode="decimal"></div>
+        </div>
+        <p class="note" id="f-calc">Enter entry and stop to see the lot size for your risk.</p>
+        <div class="grid2">
+          <div class="field"><span class="lab">Checklist</span>
+            <div class="checks">
+              <label><input type="checkbox" id="c-bias"> With today's bias</label>
+              <label><input type="checkbox" id="c-trend"> With the 4h trend</label>
+              <label><input type="checkbox" id="c-zone"> From a graded zone (left fast and far, fresh)</label>
+              <label><input type="checkbox" id="c-window"> Inside the 14:00 to 17:00 UK window</label>
+              <label><input type="checkbox" id="c-news"> No high-impact news within 15 minutes</label>
+            </div></div>
+          <div class="field"><label for="f-why">Why I took it</label><textarea id="f-why" placeholder="What I saw: level, rejection, context"></textarea></div>
+        </div>
+        <div class="formgrid">
+          <div class="field"><label for="f-status">Status</label><select id="f-status"><option value="open">Open</option><option value="closed">Closed</option><option value="skipped">Skipped (watched only)</option></select></div>
+          <div class="field"><label for="f-exit">Exit price</label><input type="number" id="f-exit" step="0.01" inputmode="decimal"></div>
+          <div class="field" id="f-shot-field"><label for="f-shot">Chart screenshot</label><input type="file" id="f-shot" accept="image/png,image/jpeg,image/webp"></div>
+        </div>
+        <div class="field"><label for="f-lesson">Lesson or note after the trade</label><textarea id="f-lesson" placeholder="What went right or wrong, what I'd do differently"></textarea></div>
+        <div class="row"><button type="button" class="btn primary" id="j-save">Save trade</button><span class="note" id="j-msg" aria-live="polite"></span></div>
+      </div>
+      <div class="card">
+        <div class="row"><h2>Trades</h2><span class="spacer"></span>
+          <select id="j-filter" style="width:auto" aria-label="Filter trades"><option value="all">All</option><option value="open">Open</option><option value="closed">Closed</option><option value="skipped">Skipped</option></select></div>
+        <div id="j-list" class="list"></div>
+        <div id="j-empty" class="empty" hidden><b>No trades logged yet.</b><span>Log your first trade above, including ones you watched but skipped: they show whether your filters help.</span></div>
+      </div>
+      <div class="card">
+        <h2>Account settings</h2>
+        <div class="formgrid">
+          <div class="field"><label for="s-acct">Account size ($)</label><input type="number" id="s-acct" step="100" inputmode="decimal"></div>
+          <div class="field"><label for="s-risk">Risk per trade (%)</label><input type="number" id="s-risk" step="0.05" inputmode="decimal"></div>
+          <div class="field"><label for="s-lev">Max leverage (x)</label><input type="number" id="s-lev" step="1" inputmode="decimal"></div>
+        </div>
+        <p class="note">Lots are sized so a stop-out loses your risk amount, capped at the leverage limit. 1 lot = 100 oz.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ASSISTANT -->
+  <section id="view-ai" role="tabpanel" aria-labelledby="tab-ai" class="stack" hidden>
+    <div id="ai-off" class="empty" hidden><b>The assistant isn't available here.</b><span>It needs this page open inside claude.ai while signed in, and permission to use Claude.</span></div>
+    <div id="ai-on" class="chat">
+      <p class="note">The assistant reads today's brief, your levels, your rules and your last trades. Answers use your own Claude usage. It can be wrong: check every level on your chart.</p>
+      <div class="prompts" id="prompts">
+        <button type="button" data-p="missing">What could I be missing today?</button>
+        <button type="button" data-p="structure">Explain the price structure</button>
+        <button type="button" data-p="idea">Check my trade idea</button>
+        <button type="button" data-p="review">Review my journal</button>
+      </div>
+      <div class="msgs" id="msgs"></div>
+      <div class="composer">
+        <textarea id="ai-in" placeholder="Ask about today's levels, a setup you're watching, or attach a chart screenshot"></textarea>
+        <div class="row">
+          <div class="row">
+            <label class="btn ghost" id="ai-img-l" for="ai-img" hidden>Attach chart</label>
+            <input type="file" id="ai-img" accept="image/png,image/jpeg,image/webp" hidden>
+            <span class="note" id="ai-img-n"></span>
+          </div>
+          <div class="row">
+            <button type="button" class="btn ghost" id="ai-clear">New chat</button>
+            <button type="button" class="btn" id="ai-stop" hidden>Stop</button>
+            <button type="button" class="btn primary" id="ai-send">Send</button>
+          </div>
+        </div>
+        <p class="note" id="ai-err" aria-live="polite"></p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const UK = "Europe/London", NY = "America/New_York";
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem("gd." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem("gd." + k, JSON.stringify(v)); } catch { /* storage blocked */ } },
+  };
+  const fmt2 = (v) => (v == null || isNaN(v) ? "–" : Number(v).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const money = (v) => (v == null || isNaN(v) ? "–" : (v < 0 ? "-$" : "+$") + Math.abs(v).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const safeUrl = (u) => (typeof u === "string" && /^https:\/\//i.test(u) ? u : null);
+
+  // ---------------------------------------------------------------- time
+  function parts(tz, d) {
+    const f = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour12: false, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", weekday: "short" });
+    const o = {}; for (const p of f.formatToParts(d)) o[p.type] = p.value;
+    return { y: +o.year, m: +o.month, d: +o.day, h: +o.hour % 24, mi: +o.minute, s: +o.second, wd: o.weekday };
+  }
+  function offsetMin(tz, d) { const p = parts(tz, d); return (Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi, p.s) - Math.floor(d.getTime() / 1000) * 1000) / 60000; }
+  function wall(tz, y, m, d, h, mi) {
+    const guess = Date.UTC(y, m - 1, d, h, mi);
+    let t = guess - offsetMin(tz, new Date(guess)) * 60000;
+    const off2 = offsetMin(tz, new Date(t));
+    t = guess - off2 * 60000;
+    return new Date(t);
+  }
+  const hm = (tz, d) => { const p = parts(tz, d); return String(p.h).padStart(2, "0") + ":" + String(p.mi).padStart(2, "0"); };
+  const hms = (tz, d) => { const p = parts(tz, d); return [p.h, p.mi, p.s].map((x) => String(x).padStart(2, "0")).join(":"); };
+  const ukDate = (d) => { const p = parts(UK, d); return `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`; };
+
+  function sessionsFor(now) {
+    const u = parts(UK, now);
+    const prev = new Date(wall(UK, u.y, u.m, u.d, 12, 0).getTime() - 86400000);
+    const pp = parts(NY, prev);
+    const ny = (h, mi, base) => { const b = base || u; return wall(NY, b.y, b.m, b.d, h, mi); };
+    const ldn = (h, mi) => wall(UK, u.y, u.m, u.d, h, mi);
+    const day0 = ldn(0, 0), day1 = new Date(day0.getTime() + 86400000);
+    const segs = [
+      { key: "asia", label: "Asia", a: ny(18, 0, pp), b: ldn(8, 0), row: 0 },
+      { key: "asia2", label: "Asia", a: ny(18, 0), b: day1, row: 0 },
+      { key: "london", label: "London", a: ldn(8, 0), b: ldn(16, 30), row: 1 },
+      { key: "ny", label: "New York", a: ny(8, 20), b: ny(17, 0), row: 2 },
+    ];
+    const peak = { key: "peak", label: "Peak volume", a: new Date(Math.max(ldn(8, 0), ny(8, 20))), b: new Date(Math.min(ldn(16, 30), ny(17, 0))) };
+    const win = { key: "window", label: "Your window", a: ny(9, 0), b: ny(12, 0) };
+    const events = [
+      { t: ldn(8, 0), label: "London open" },
+      { t: ldn(10, 30), label: "LBMA gold auction (AM)" },
+      { t: ny(8, 30), label: "US data / session open" },
+      { t: ny(9, 0), label: "Your window opens" },
+      { t: ny(10, 0), label: "US data + LBMA PM auction" },
+      { t: ldn(16, 30), label: "London close" },
+      { t: ny(12, 0), label: "Your window closes" },
+      { t: ny(13, 30), label: "COMEX gold settlement" },
+      { t: ny(17, 0), label: "Daily close" },
+    ];
+    const weekend = u.wd === "Sat" || (u.wd === "Sun" && now < ny(18, 0)) || (u.wd === "Fri" && now >= ny(17, 0));
+    return { day0, day1, segs, peak, win, events, weekend };
+  }
+
+  let briefCal = [];
+  let S = sessionsFor(new Date());
+  let stripNow = null;
+
+  function drawStrip() {
+    const W = 1440, H = 112, top = 8, rowH = 24;
+    const x = (d) => Math.max(0, Math.min(W, (d - S.day0) / 60000));
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Sessions today in UK time: Asia, London, New York, the peak-volume overlap and your trade window");
+    const add = (tag, attrs, text) => { const e = document.createElementNS(ns, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; svg.append(e); return e; };
+    const colors = { asia: "#3a4150", asia2: "#3a4150", london: "#4f6c94", ny: "#7a5d2c" };
+    const band = top + 3 * (rowH + 3);
+    add("rect", { x: x(S.peak.a), y: top - 4, width: Math.max(0, x(S.peak.b) - x(S.peak.a)), height: band - top + 6, fill: "rgba(216,174,87,0.12)" });
+
+    for (const s of S.segs) {
+      const xa = x(s.a), xb = x(s.b); if (xb <= xa) continue;
+      add("rect", { x: xa, y: top + s.row * (rowH + 3), width: xb - xa, height: rowH, rx: 4, fill: colors[s.key] });
+      if (xb - xa > 90) add("text", { x: xa + 8, y: top + s.row * (rowH + 3) + 18, style: "fill:#ebe8e1;font-size:17px;font-family:Manrope,system-ui,sans-serif;font-weight:600" }, s.label);
+    }
+    add("rect", { x: x(S.win.a), y: top - 4, width: x(S.win.b) - x(S.win.a), height: band - top + 6, fill: "none", stroke: "#d8ae57", "stroke-width": 3, rx: 4 });
+
+    for (let h = 0; h <= 24; h += 2) {
+      add("line", { x1: h * 60, x2: h * 60, y1: band + 8, y2: band + 14, stroke: "#5d636e" });
+      if (h < 24) add("text", { x: h * 60 + 3, y: H - 4 }, String(h).padStart(2, "0"));
+    }
+    for (const e of S.events.concat(briefCal.map((c) => ({ t: c.t, label: c.title, hi: c.impact === "high" })))) {
+      const xe = x(e.t); if (xe <= 0 || xe >= W) continue;
+      add("path", { d: `M${xe - 7},${band + 2} L${xe + 7},${band + 2} L${xe},${band + 12} Z`, fill: e.hi ? "#e2625e" : "#8c919b" });
+    }
+    stripNow = add("line", { x1: 0, x2: 0, y1: top - 8, y2: band + 12, stroke: "#ebe8e1", "stroke-width": 3 });
+    const legend = el("div", "strip-legend");
+    const item = (cls, text) => { const s = el("span"); s.append(el("i", "sw " + cls), document.createTextNode(text)); legend.append(s); };
+    item("asia", "Asia from " + hm(UK, S.segs[0].a));
+    item("london", "London " + hm(UK, S.segs[2].a) + "–" + hm(UK, S.segs[2].b));
+    item("ny", "New York " + hm(UK, S.segs[3].a) + "–" + hm(UK, S.segs[3].b));
+    item("peak", "Peak volume " + hm(UK, S.peak.a) + "–" + hm(UK, S.peak.b));
+    item("win", "Your window " + hm(UK, S.win.a) + "–" + hm(UK, S.win.b));
+    $("strip").replaceChildren(svg, legend);
+    tick();
+  }
+
+  function sessionLabel(now) {
+    if (S.weekend) return { text: "Weekend · gold closed", cls: "" };
+    const inS = (s) => now >= s.a && now < s.b;
+    if (inS(S.win)) return { text: "Your window is open · peak volume", cls: "hot live" };
+    if (inS(S.peak)) return { text: "London–New York overlap · peak volume", cls: "live" };
+    const names = S.segs.filter(inS).map((s) => s.label);
+    if (names.length) return { text: [...new Set(names)].join(" + ") + " session", cls: "live" };
+    return { text: "Between sessions · thin", cls: "" };
+  }
+
+  function tick() {
+    const now = new Date();
+    $("clk-uk").textContent = hms(UK, now);
+    $("clk-ny").textContent = hm(NY, now);
+    if (ukDate(now) !== ukDate(S.day0)) { S = sessionsFor(now); drawStrip(); return; }
+    if (stripNow) { const xn = Math.max(0, Math.min(1440, (now - S.day0) / 60000)); stripNow.setAttribute("x1", xn); stripNow.setAttribute("x2", xn); }
+    const lab = sessionLabel(now);
+    $("sess-text").textContent = lab.text;
+    $("sess-chip").className = "chip " + lab.cls;
+    const upcoming = S.events.map((e) => ({ t: e.t, label: e.label })).concat(briefCal.map((c) => ({ t: c.t, label: c.title + (c.impact === "high" ? " (high impact)" : "") })))
+      .filter((e) => e.t > now).sort((a, b) => a.t - b.t);
+    if (upcoming.length) {
+      const e = upcoming[0], mins = Math.round((e.t - now) / 60000);
+      const left = mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`;
+      $("next-text").textContent = `${hm(UK, e.t)} ${e.label} · in ${left}`;
+    } else $("next-text").textContent = "nothing else today";
+  }
+  drawStrip();
+  setInterval(tick, 1000);
+
+  // ---------------------------------------------------------------- tabs
+  const tabs = ["today", "levels", "journal", "ai"];
+  function show(name) {
+    for (const t of tabs) { $("tab-" + t).setAttribute("aria-selected", String(t === name)); $("view-" + t).hidden = t !== name; }
+    store.set("tab", name);
+    if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
+    if (name === "levels") drawLevels();
+  }
+  for (const t of tabs) $("tab-" + t).addEventListener("click", () => show(t));
+  window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (tabs.includes(h)) show(h); });
+  show(tabs.includes(location.hash.slice(1)) ? location.hash.slice(1) : store.get("tab", "today"));
+
+  // ---------------------------------------------------------------- state
+  let db = null, uid = null, assets = null, sample = null;
+  let briefs = [], brief = null;
+  let trades = [];
+  let settings = { account: 5000, risk: 0.75, leverage: 8, offset: null, view: "spot" };
+  const settingsLocal = store.get("settings", null);
+  if (settingsLocal) settings = { ...settings, ...settingsLocal };
+
+  // ---------------------------------------------------------------- brief
+  function renderBriefPick() {
+    const sel = $("brief-pick");
+    sel.replaceChildren(...briefs.map((b) => new Option(b.date + (b === briefs[0] ? " (latest)" : ""), b.date)));
+    if (brief) sel.value = brief.date;
+    sel.disabled = briefs.length < 2;
+  }
+  $("brief-pick").addEventListener("change", (e) => { brief = briefs.find((b) => b.date === e.target.value) || briefs[0]; renderBrief(); drawLevels(); });
+
+  function renderBrief() {
+    $("brief-empty").hidden = !!brief;
+    $("brief").hidden = !brief;
+    briefCal = [];
+    if (!brief) { drawStrip(); return; }
+    const b = brief;
+    const dir = String(b.bias?.direction || "neutral").toLowerCase();
+    $("b-dir").textContent = dir.charAt(0).toUpperCase() + dir.slice(1);
+    $("b-dir").className = "dir " + (dir === "bearish" ? "down" : dir === "bullish" ? "up" : "");
+    const conv = Math.max(0, Math.min(3, Number(b.bias?.conviction) || 0));
+    $("b-conv").replaceChildren(...[1, 2, 3].map((i) => el("i", i <= conv ? "on" : "")));
+    $("b-conv-l").textContent = ["", "low conviction", "medium conviction", "high conviction"][conv] || "";
+    $("b-head").textContent = b.bias?.headline || "";
+    $("b-why").textContent = b.bias?.reasoning || "";
+    $("b-day").textContent = b.day_type ? "Day type: " + b.day_type : "";
+
+    const now = new Date();
+    const cal = $("cal"); cal.replaceChildren();
+    const events = (Array.isArray(b.calendar) ? b.calendar : []).map((c) => ({ ...c, t: new Date(c.time_utc) })).filter((c) => !isNaN(c.t)).sort((a, z) => a.t - z.t);
+    if (b.date === ukDate(now)) briefCal = events;
+    if (!events.length) cal.append(el("p", "muted", "No scheduled events listed for this day."));
+    for (const c of events) {
+      const row = el("div", "li ev" + (c.t < now && b.date === ukDate(now) ? " past" : ""));
+      const when = el("div"); when.append(el("div", "when", hm(UK, c.t)), el("div", "note num", hm(NY, c.t) + " NY"));
+      const what = el("div"); what.append(el("div", null, c.title || ""), el("div", "note", c.note || ""));
+      row.append(when, what, el("span", "pill " + (c.impact || "low"), c.impact || "low"));
+      cal.append(row);
+    }
+    const st = $("structure"); st.replaceChildren(...(b.structure || []).map((s) => el("p", null, String(s))));
+    const sc = $("scen"); sc.replaceChildren();
+    for (const s of b.scenarios || []) {
+      const d = String(s.side || "").toLowerCase();
+      const box = el("div", "li scen " + (d === "short" ? "short" : d === "long" ? "long" : ""));
+      box.append(el("h3", null, s.name || ""));
+      if (s.if) box.append(el("p", null, "If " + s.if));
+      if (s.then) box.append(el("p", "muted", "Then " + s.then));
+      const kv = el("dl", "kv");
+      for (const [k, v] of [["Entry", s.entry], ["Stop", s.stop], ["Target", s.target]]) if (v != null && v !== "") { kv.append(el("dt", null, k), el("dd", null, String(v))); }
+      if (kv.childElementCount) box.append(kv);
+      sc.append(box);
+    }
+    if (!(b.scenarios || []).length) sc.append(el("p", "muted", "No scenarios in this brief."));
+    const dr = $("drivers"); dr.replaceChildren();
+    for (const d of b.drivers || []) {
+      const li = el("div", "li");
+      const h = el("div", "row"); h.append(el("span", "pill " + (String(d.effect || "").toLowerCase() || "neutral"), d.effect || "context"), el("h3", null, d.title || ""));
+      li.append(h, el("p", "muted", d.detail || ""));
+      const u = safeUrl(d.url);
+      if (u) { const a = el("a", "note", d.source || "Source"); a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer"; li.append(a); }
+      else if (d.source) li.append(el("span", "note", d.source));
+      dr.append(li);
+    }
+    if (!(b.drivers || []).length) dr.append(el("p", "muted", "No market story in this brief."));
+    const w = $("watch"); w.replaceChildren(...(b.watch || []).map((x) => el("li", null, String(x))));
+    $("watch-card").hidden = !(b.watch || []).length;
+    const gen = b.generated_at ? new Date(b.generated_at) : null;
+    $("brief-meta").textContent = gen && !isNaN(gen) ? `Written ${ukDate(gen)} at ${hm(UK, gen)} UK. Prices are COMEX futures unless converted on the Levels tab. Research, not financial advice.` : "";
+    drawStrip();
+  }
+
+  // ---------------------------------------------------------------- levels
+  const conv = (fut) => (fut == null ? null : settings.view === "spot" && settings.offset != null && !isNaN(settings.offset) ? fut - settings.offset : fut);
+  function levelList() {
+    const m = brief?.map; if (!m) return [];
+    const L = [];
+    const push = (label, price, kind, note) => { if (price != null && !isNaN(price)) L.push({ label, price: Number(price), kind, note }); };
+    push("Price now", m.price, "price", "as of " + (m.as_of ? hm(UK, new Date(m.as_of)) + " UK" : ""));
+    if (m.yesterday) { push("Yesterday POC", m.yesterday.poc, "value", "fairest price yesterday"); push("Yesterday VAH", m.yesterday.vah, "value", "top of 70% value"); push("Yesterday VAL", m.yesterday.val, "value", "bottom of 70% value"); push("Prev day high", m.yesterday.high, "ref", ""); push("Prev day low", m.yesterday.low, "ref", ""); }
+    if (m.overnight) { push("Overnight high", m.overnight.high, "ref2", "since 23:00 UK"); push("Overnight low", m.overnight.low, "ref2", "since 23:00 UK"); }
+    if (m.last_week) { push("Last week high", m.last_week.high, "ref3", ""); push("Last week low", m.last_week.low, "ref3", ""); }
+    if (m.swing_profile && m.swing_profile.poc) { push("Swing POC", m.swing_profile.poc, "swing", "4h swing leg"); push("Swing VAH", m.swing_profile.vah, "swing", ""); push("Swing VAL", m.swing_profile.val, "swing", ""); }
+    for (const z of m.zones || []) L.push({ label: (z.side === "supply" ? "Supply" : "Demand") + " zone " + z.grade, price: (Number(z.low) + Number(z.high)) / 2, lo: Number(z.low), hi: Number(z.high), kind: z.side, grade: z.grade,
+      note: `left ${z.departure_atr} ATR, ${z.retests ? "retested once" : "untested"}${z.with_trend ? ", with trend" : ""}` });
+    for (const g of m.gaps || []) L.push({ label: "Unfilled gap", price: (Number(g.low) + Number(g.high)) / 2, lo: Number(g.low), hi: Number(g.high), kind: "gap", note: g.kind });
+    return L;
+  }
+  function drawLevels() {
+    if ($("view-levels").hidden) return;
+    const m = brief?.map;
+    $("lv-empty").hidden = !!m; $("lv-body").hidden = !m;
+    $("px-spot").setAttribute("aria-pressed", String(settings.view === "spot"));
+    $("px-fut").setAttribute("aria-pressed", String(settings.view !== "spot"));
+    $("offset").value = settings.offset == null ? "" : settings.offset;
+    const chips = $("ctx-chips"); chips.replaceChildren();
+    if (!m) return;
+    const tr = m.trend || {};
+    const chip = (t, cls) => chips.append(el("span", "chip " + (cls || ""), t));
+    chip("Daily trend: " + (tr.daily || "–"), tr.daily === "down" ? "" : "");
+    chip("4h trend: " + (tr.h4 || "–"));
+    if (m.price_vs_yesterday_value) chip("Price " + m.price_vs_yesterday_value);
+    if (m.range_5d && m.range_5d.position_pct != null) chip(`${Math.round(m.range_5d.position_pct)}% up the 5-day range`);
+    if (m.atr) chip(`ATR: daily ${fmt2(m.atr.daily)} · 1h ${fmt2(m.atr.h1)} · 5m ${fmt2(m.atr.m5)}`);
+    if (settings.view === "spot" && (settings.offset == null || isNaN(settings.offset))) chip("Enter the offset to see your XAUUSD prices", "hot");
+
+    const L = levelList();
+    const price = Number(m.price);
+    const atrD = Number(m.atr?.daily) || 50;
+    const span = Math.max(atrD * 0.9, 20);
+    const lo = price - span, hi = price + span;
+    const vis = L.filter((l) => (l.hi ?? l.price) >= lo && (l.lo ?? l.price) <= hi);
+    const W = 520, H = 620, mL = 8, mR = 180;
+    const y = (p) => 12 + (hi - p) / (hi - lo) * (H - 24);
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const add = (tag, attrs, text) => { const e = document.createElementNS(ns, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; svg.append(e); return e; };
+    const step = span > 60 ? 20 : 10;
+    for (let p = Math.ceil(lo / step) * step; p <= hi; p += step) {
+      add("line", { x1: mL, x2: W - mR, y1: y(p), y2: y(p), stroke: "#1f242c" });
+      add("text", { x: mL + 2, y: y(p) - 3, style: "fill:#5d636e" }, fmt2(conv(p)).replace(/\.00$/, ""));
+    }
+    const style = { supply: ["rgba(226,98,94,0.22)", "#e2625e"], demand: ["rgba(70,181,131,0.22)", "#46b583"], gap: ["rgba(165,139,230,0.18)", "#a58be6"],
+      value: [null, "#e3a440"], ref: [null, "#8c919b"], ref2: [null, "#8c919b"], ref3: [null, "#8c919b"], swing: [null, "#6fa8e6"], price: [null, "#d8ae57"] };
+    for (const l of vis.filter((v) => v.lo != null)) {
+      const [fill, stroke] = style[l.kind];
+      add("rect", { x: mL + 40, y: y(Math.min(hi, l.hi)), width: W - mR - mL - 40, height: Math.max(3, y(Math.max(lo, l.lo)) - y(Math.min(hi, l.hi))), fill, stroke: l.grade === "A" ? "#d8ae57" : stroke, "stroke-width": l.grade === "A" ? 2 : 1, rx: 2 });
+    }
+    for (const l of vis.filter((v) => v.lo == null)) {
+      const stroke = style[l.kind][1];
+      const dash = l.kind === "ref2" ? "2 3" : l.kind === "ref3" ? "6 4" : l.kind === "value" && !/POC/.test(l.label) ? "5 3" : null;
+      const a = { x1: mL + 40, x2: W - mR, y1: y(l.price), y2: y(l.price), stroke, "stroke-width": l.kind === "price" ? 2.5 : /POC/.test(l.label) ? 2 : 1.2 };
+      if (dash) a["stroke-dasharray"] = dash;
+      add("line", a);
+    }
+    const labs = vis.map((l) => ({ ...l, yy: y(l.price) })).sort((a, b) => a.yy - b.yy);
+    let last = -99;
+    for (const l of labs) {
+      const yy = Math.max(l.yy, last + 13); last = yy;
+      const stroke = style[l.kind][1];
+      const t = add("text", { x: W - mR + 8, y: yy + 4, style: `fill:${l.kind === "price" ? "#d8ae57" : stroke};font-weight:${l.kind === "price" || l.grade === "A" ? 700 : 500}` }, `${fmt2(conv(l.price))}  ${l.label}`);
+      if (Math.abs(yy - l.yy) > 2) add("line", { x1: W - mR, x2: W - mR + 6, y1: l.yy, y2: yy, stroke: "#313744" });
+      void t;
+    }
+    $("ladder").replaceChildren(svg);
+
+    const rows = $("lv-rows"); rows.replaceChildren();
+    for (const l of [...L].sort((a, b) => b.price - a.price)) {
+      const tr = el("tr");
+      const name = el("td"); name.append(el("span", "pill " + (l.kind === "supply" ? "supply" : l.kind === "demand" ? "demand" : l.grade === "A" ? "grade-A" : ""), l.label));
+      const p = l.lo != null ? `${fmt2(conv(l.lo))} – ${fmt2(conv(l.hi))}` : fmt2(conv(l.price));
+      const away = l.kind === "price" ? "" : (l.price - price >= 0 ? "+" : "") + (l.price - price).toFixed(1);
+      tr.append(name, el("td", "r num", p), el("td", "r num " + (l.price > price ? "up" : l.price < price ? "down" : ""), away), el("td", "note", l.note || ""));
+      rows.append(tr);
+    }
+  }
+  $("px-spot").addEventListener("click", () => { settings.view = "spot"; saveSettings(); drawLevels(); });
+  $("px-fut").addEventListener("click", () => { settings.view = "fut"; saveSettings(); drawLevels(); });
+  $("offset").addEventListener("change", (e) => { const v = e.target.value === "" ? null : Number(e.target.value); settings.offset = isNaN(v) ? null : v; saveSettings(); drawLevels(); });
+  $("copy-lv").addEventListener("click", async () => {
+    const txt = levelList().sort((a, b) => b.price - a.price).map((l) => `${l.label}: ${l.lo != null ? fmt2(conv(l.lo)) + " - " + fmt2(conv(l.hi)) : fmt2(conv(l.price))}`).join("\n");
+    try { await navigator.clipboard.writeText(txt); $("copy-note").textContent = "Copied. Paste into a TradingView text note or your plan."; }
+    catch { $("copy-note").textContent = "Copy isn't allowed here; select the table and copy it instead."; }
+  });
+
+  // ---------------------------------------------------------------- settings
+  let settingsTimer = null;
+  function saveSettings() {
+    store.set("settings", settings);
+    if (!db || !uid) return;
+    clearTimeout(settingsTimer);
+    settingsTimer = setTimeout(() => { db.doc(`data/users/${uid}/settings`).set({ ...settings }).catch(() => {}); }, 600);
+  }
+  for (const [id, key] of [["s-acct", "account"], ["s-risk", "risk"], ["s-lev", "leverage"]]) {
+    $(id).addEventListener("change", (e) => { const v = Number(e.target.value); if (!isNaN(v) && v > 0) { settings[key] = v; saveSettings(); calcLots(); renderStats(); } });
+  }
+  function fillSettings() { $("s-acct").value = settings.account; $("s-risk").value = settings.risk; $("s-lev").value = settings.leverage; }
+  fillSettings();
+
+  // ---------------------------------------------------------------- journal form
+  let side = -1, editing = null;
+  function setSide(s) { side = s; $("f-long").setAttribute("aria-pressed", String(s === 1)); $("f-short").setAttribute("aria-pressed", String(s === -1)); calcLots(); }
+  $("f-long").addEventListener("click", () => setSide(1));
+  $("f-short").addEventListener("click", () => setSide(-1));
+  function nowFields() { const n = new Date(); $("f-date").value = ukDate(n); $("f-time").value = hm(UK, n); }
+  function calcLots() {
+    const e = Number($("f-entry").value), s = Number($("f-stop").value), t = Number($("f-tp").value);
+    if (!e || !s || e === s) { $("f-calc").textContent = "Enter entry and stop to see the lot size for your risk."; return null; }
+    const dist = Math.abs(e - s);
+    const risk = settings.account * settings.risk / 100;
+    let lots = risk / (dist * 100);
+    const cap = settings.account * settings.leverage / (e * 100);
+    const capped = lots > cap; if (capped) lots = cap;
+    const wrongSide = side === 1 ? s > e : s < e;
+    let msg = `Stop $${dist.toFixed(2)} away. Risk $${risk.toFixed(2)} → ${lots.toFixed(3)} lots${capped ? ` (capped at ${settings.leverage}x leverage, so you risk $${(lots * dist * 100).toFixed(2)})` : ""}.`;
+    if (t) { const rr = Math.abs(t - e) / dist; msg += ` Target is ${rr.toFixed(2)}R.`; }
+    if (wrongSide) msg = "Your stop is on the wrong side of entry for a " + (side === 1 ? "long." : "short.");
+    $("f-calc").textContent = msg;
+    return wrongSide ? null : Math.floor(lots * 1000) / 1000;
+  }
+  for (const id of ["f-entry", "f-stop", "f-tp"]) $(id).addEventListener("input", () => { const l = calcLots(); if (l != null && !editing) $("f-lots").value = l; });
+  function resetForm() {
+    editing = null; $("j-form-title").textContent = "Log a trade"; $("j-save").textContent = "Save trade";
+    for (const id of ["f-entry", "f-stop", "f-tp", "f-lots", "f-exit", "f-why", "f-lesson"]) $(id).value = "";
+    for (const id of ["c-bias", "c-trend", "c-zone", "c-window", "c-news"]) $(id).checked = false;
+    $("f-setup").value = "B"; $("f-status").value = "open"; $("f-shot").value = ""; setSide(-1); nowFields(); $("j-msg").textContent = "";
+  }
+  $("j-reset").addEventListener("click", resetForm);
+  resetForm();
+
+  const tradesRef = () => db.doc(`data/users/${uid}/journal`).collection("trades");
+  function pnlOf(t) {
+    if (t.status !== "closed" || t.exit == null || t.entry == null || !t.lots) return null;
+    return t.side * (t.exit - t.entry) * t.lots * 100;
+  }
+  function rOf(t) {
+    const p = pnlOf(t); if (p == null || !t.stop) return null;
+    const risk = Math.abs(t.entry - t.stop) * t.lots * 100;
+    return risk ? p / risk : null;
+  }
+  $("j-save").addEventListener("click", async () => {
+    if (!db || !uid) return;
+    const num = (id) => { const v = $(id).value; return v === "" ? null : Number(v); };
+    const t = {
+      date: $("f-date").value, time: $("f-time").value, side, setup: $("f-setup").value,
+      entry: num("f-entry"), stop: num("f-stop"), target: num("f-tp"), lots: num("f-lots"),
+      status: $("f-status").value, exit: num("f-exit"),
+      checks: { bias: $("c-bias").checked, trend: $("c-trend").checked, zone: $("c-zone").checked, window: $("c-window").checked, news: $("c-news").checked },
+      why: $("f-why").value.trim(), lesson: $("f-lesson").value.trim(),
+    };
+    if (!t.date || t.entry == null || t.stop == null) { $("j-msg").textContent = "Add at least the date, entry and stop."; return; }
+    if (t.status === "closed" && t.exit == null) { $("j-msg").textContent = "Add the exit price for a closed trade."; return; }
+    $("j-save").disabled = true; $("j-msg").textContent = "Saving…";
+    try {
+      const file = $("f-shot").files[0];
+      if (file && assets) { const up = await assets.upload(file); t.shot = up.id; }
+      else if (editing && editing.shot) t.shot = editing.shot;
+      const p = pnlOf(t), r = rOf(t);
+      t.pnl = p == null ? null : Math.round(p * 100) / 100;
+      t.r = r == null ? null : Math.round(r * 100) / 100;
+      t.result = t.status !== "closed" ? null : t.pnl > 0.5 ? "win" : t.pnl < -0.5 ? "loss" : "breakeven";
+      t.updated_at = new Date().toISOString();
+      if (editing) { t.created_at = editing.created_at; await tradesRef().doc(editing.id).set(t); }
+      else { t.created_at = t.updated_at; await tradesRef().add(t); }
+      resetForm(); $("j-msg").textContent = "Saved.";
+    } catch (e) {
+      $("j-msg").textContent = e && e.code === "quota_exceeded" ? "Storage is full: delete some old trades or screenshots." : "Couldn't save. Check you're signed in, then try again.";
+    } finally { $("j-save").disabled = false; }
+  });
+  function editTrade(t) {
+    editing = t; $("j-form-title").textContent = "Edit trade"; $("j-save").textContent = "Save changes";
+    $("f-date").value = t.date || ""; $("f-time").value = t.time || ""; setSide(t.side === 1 ? 1 : -1); $("f-setup").value = t.setup || "B";
+    $("f-entry").value = t.entry ?? ""; $("f-stop").value = t.stop ?? ""; $("f-tp").value = t.target ?? ""; $("f-lots").value = t.lots ?? "";
+    $("f-status").value = t.status || "open"; $("f-exit").value = t.exit ?? ""; $("f-why").value = t.why || ""; $("f-lesson").value = t.lesson || "";
+    for (const k of ["bias", "trend", "zone", "window", "news"]) $("c-" + k).checked = !!(t.checks && t.checks[k]);
+    calcLots(); $("j-form").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function renderStats() {
+    const closed = trades.filter((t) => t.status === "closed" && t.pnl != null);
+    const wins = closed.filter((t) => t.pnl > 0.5);
+    const net = closed.reduce((s, t) => s + t.pnl, 0);
+    const rs = closed.filter((t) => t.r != null);
+    const avgR = rs.length ? rs.reduce((s, t) => s + t.r, 0) / rs.length : null;
+    const full = closed.filter((t) => t.checks && Object.values(t.checks).every(Boolean));
+    const part = closed.filter((t) => !(t.checks && Object.values(t.checks).every(Boolean)));
+    const wr = (a) => (a.length ? Math.round(a.filter((t) => t.pnl > 0.5).length / a.length * 100) + "%" : "–");
+    const items = [
+      [String(closed.length), "Closed trades"],
+      [wr(closed), "Win rate"],
+      [money(net), "Net result", net > 0 ? "up" : net < 0 ? "down" : ""],
+      [avgR == null ? "–" : (avgR > 0 ? "+" : "") + avgR.toFixed(2) + "R", "Average per trade"],
+      [wr(full) + " / " + wr(part), "Win rate: full checklist / not"],
+    ];
+    $("j-stats").replaceChildren(...items.map(([v, k, cls]) => { const s = el("div", "stat"); s.append(el("span", "v " + (cls || ""), v), el("span", "k", k)); return s; }));
+    void wins;
+  }
+  function renderTrades() {
+    const f = $("j-filter").value;
+    const list = $("j-list"); list.replaceChildren();
+    const rows = trades.filter((t) => f === "all" || t.status === f);
+    $("j-empty").hidden = trades.length > 0;
+    for (const t of rows) {
+      const box = el("div", "trade");
+      const top = el("div", "top-line");
+      top.append(el("span", "num", `${t.date || ""} ${t.time || ""}`), el("span", t.side === 1 ? "up" : "down", t.side === 1 ? "Long" : "Short"),
+        el("span", "muted", t.setup === "A" ? "A · Pullback" : t.setup === "B" ? "B · Breakout" : "Other"),
+        el("span", "num", `@ ${fmt2(t.entry)}  SL ${fmt2(t.stop)}${t.target != null ? "  TP " + fmt2(t.target) : ""}`));
+      const st = t.status === "closed" ? t.result || "closed" : t.status;
+      top.append(el("span", "pill " + st, st));
+      if (t.pnl != null) top.append(el("span", "num " + (t.pnl > 0 ? "up" : t.pnl < 0 ? "down" : ""), `${money(t.pnl)}${t.r != null ? ` (${t.r > 0 ? "+" : ""}${t.r.toFixed(2)}R)` : ""}`));
+      box.append(top);
+      const checks = t.checks ? Object.entries(t.checks) : [];
+      const okN = checks.filter(([, v]) => v).length;
+      box.append(el("span", "note", `Checklist ${okN}/5${t.lots ? ` · ${t.lots} lots` : ""}`));
+      if (t.why) box.append(el("p", null, t.why));
+      if (t.lesson) box.append(el("p", "muted", "Lesson: " + t.lesson));
+      if (t.shot && /^[0-9a-f]{32}$/i.test(t.shot)) { const d = el("details"); d.append(el("summary", null, "Chart screenshot")); const img = el("img"); img.alt = "Chart screenshot for this trade"; img.loading = "lazy"; img.src = "/_blob/" + t.shot; d.append(img); box.append(d); }
+      const actions = el("div", "row");
+      const eb = el("button", "btn ghost", "Edit"); eb.type = "button"; eb.addEventListener("click", () => editTrade(t));
+      const db2 = el("button", "btn ghost", "Delete"); db2.type = "button";
+      let armed = false;
+      db2.addEventListener("click", async () => {
+        if (!armed) { armed = true; db2.textContent = "Tap again to delete"; setTimeout(() => { armed = false; db2.textContent = "Delete"; }, 3000); return; }
+        try { await tradesRef().doc(t.id).delete(); } catch { db2.textContent = "Couldn't delete"; }
+      });
+      actions.append(eb, db2); box.append(actions);
+      list.append(box);
+    }
+  }
+  $("j-filter").addEventListener("change", renderTrades);
+
+  // ---------------------------------------------------------------- assistant
+  const RULES = `You are the trading assistant inside the user's "Gold Desk" terminal. The user is based in the UK and trades XAUUSD (spot gold CFD) on a $5,000 prop-firm evaluation (Iceberg 1-Step: +10% target, 3% daily and 6% total drawdown). Always give times in UK time first, New York in brackets.
+Their strategy ("Strategy C, refined"), tested on 60 days of gold futures (small sample, falling market):
+- Trade window: 09:00-12:00 New York = usually 14:00-17:00 UK. Mornings made all the backtest profit; afternoons lost.
+- Noise band: how far gold usually moves from the 08:30 NY open by each time of day (14-session average, 1.5x). Until a 5-minute candle closes outside it = range day (Rule A). After = trend day (Rule B), in the breakout's direction.
+- Rule A (pullback): 4h trend clear (higher highs and lows, or lower), price wicks through a proven level inside the swing value area and the 5m candle closes back; enter next candle; stop beyond the wick or zone; target last 4h swing, skip if under 2R.
+- Rule B (breakout retest): after a close outside the band, a candle pokes back to the band edge or a proven level just beyond and closes back; enter next candle; stop beyond that candle; take profit 2R; exit early on a 5m close back through VWAP or the band edge; flat by 16:00 NY.
+- Risk 0.75% per trade, lots = risk / stop distance, capped at 8x leverage (about 0.10 lots); one trade at a time; stop after 2 losses a day; half off at +1R with the rest to break-even is the steadier option.
+- Levels: only zones price left fast and far (3-4+ x 1h ATR within a few candles), fresh (0-1 retests), on the trend's side. Their research found ordinary turning points held no better than random prices; context (trend, time of day) mattered more than the level itself.
+- Auction market theory: open inside yesterday's value = rotation likely; open outside and holding = initiative/trend; outside then back inside = often travels to the other side of value.
+Answer like an experienced, plain-spoken gold trader: short paragraphs and "-" bullets, no tables, no markdown headings. Use the data below; say when something isn't in it, never invent prices or news. Price levels in the brief are COMEX futures unless the user's offset is given; convert with spot = futures - offset when it is. Flag risk (news times, drawdown limits) when relevant. This is analysis, not financial advice.`;
+  function context() {
+    const now = new Date();
+    const lab = sessionLabel(now);
+    const b = brief;
+    const ctx = {
+      now_uk: `${ukDate(now)} ${hms(UK, now)} UK (${hm(NY, now)} New York)`, session_now: lab.text,
+      trade_window_today_uk: `${hm(UK, S.win.a)}-${hm(UK, S.win.b)}`,
+      offset_futures_minus_spot: settings.offset, account: settings.account, risk_pct: settings.risk,
+      brief: b ? { date: b.date, bias: b.bias, day_type: b.day_type, calendar: (b.calendar || []).map((c) => ({ ...c, uk_time: hm(UK, new Date(c.time_utc)) })), structure: b.structure, scenarios: b.scenarios, watch: b.watch, map: b.map } : "No brief available yet",
+      recent_trades: trades.slice(0, 15).map((t) => ({ date: t.date, time_uk: t.time, side: t.side === 1 ? "long" : "short", setup: t.setup, entry: t.entry, stop: t.stop, target: t.target, lots: t.lots, status: t.status, exit: t.exit, pnl: t.pnl, r: t.r, checklist: t.checks, why: t.why, lesson: t.lesson })),
+    };
+    return JSON.stringify(ctx).slice(0, 60000);
+  }
+  const PROMPTS = {
+    missing: "Look at today's brief, levels, calendar and the time now. What could I be missing or getting wrong today? Think about levels near price I haven't considered, news timing, which side the context favours, and where my likely trade would be stopped out by noise.",
+    structure: "Explain in plain words what gold's price is doing right now: trend on daily and 4h, where we are in the range and against yesterday's value area, any unfilled gaps, and what would change the picture.",
+    idea: "Check my trade idea against my rules, today's context and levels. Side: \nEntry: \nStop: \nTarget: \nWhy: ",
+    review: "Review my recent journal trades. What patterns do you see in wins and losses, did following the checklist help, and what is one thing to change?",
+  };
+  let turns = store.get("chat", []);
+  let ctl = null, imgFile = null;
+  function renderMsgs() {
+    const box = $("msgs"); box.replaceChildren();
+    for (const t of turns) {
+      const m = el("div", "msg " + (t.role === "user" ? "user" : "ai"));
+      if (t.role !== "user") m.append(el("span", "who", "GOLD DESK"));
+      m.append(document.createTextNode(t.content));
+      box.append(m);
+    }
+  }
+  renderMsgs();
+  $("prompts").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-p]"); if (!b) return;
+    const p = PROMPTS[b.dataset.p];
+    if (b.dataset.p === "idea") { $("ai-in").value = p; $("ai-in").focus(); return; }
+    send(p);
+  });
+  $("ai-send").addEventListener("click", () => { const v = $("ai-in").value.trim(); if (v) send(v); });
+  $("ai-in").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); $("ai-send").click(); } });
+  $("ai-stop").addEventListener("click", () => ctl && ctl.abort());
+  $("ai-clear").addEventListener("click", () => { turns = []; store.set("chat", turns); renderMsgs(); $("ai-err").textContent = ""; });
+  $("ai-img").addEventListener("change", (e) => { imgFile = e.target.files[0] || null; $("ai-img-n").textContent = imgFile ? "Chart attached: " + imgFile.name : ""; });
+  const errCopy = { rate_limited: "Too many requests or usage limit reached. Try again in a bit.", session_expired: "Sign in to claude.ai again, then retry.", refused: "Claude declined that request; try rephrasing.", image_rejected: "That image couldn't be used; try a PNG or JPEG screenshot.", empty_completion: "No answer came back; try asking more simply.", prompt_too_large: "Too much context; start a new chat." };
+  async function send(text) {
+    if (!sample || ctl) return;
+    $("ai-err").textContent = "";
+    turns.push({ role: "user", content: text + (imgFile ? "\n\n[Attached: a chart screenshot]" : "") });
+    $("ai-in").value = "";
+    const history = turns.slice(-12);
+    const input = [{ role: "user", content: RULES + "\n\nLIVE DATA (JSON):\n" + context() }, ...history];
+    if (input[1] && input[1].role === "assistant") input.splice(1, 1);
+    renderMsgs();
+    const bubble = el("div", "msg ai"); bubble.append(el("span", "who", "GOLD DESK"));
+    const body = document.createTextNode("Thinking…"); bubble.append(body); $("msgs").append(bubble);
+    bubble.scrollIntoView({ behavior: "smooth", block: "end" });
+    ctl = new AbortController();
+    $("ai-stop").hidden = false; $("ai-send").disabled = true;
+    const opts = { cache: false, signal: ctl.signal, onText: ({ text: t }) => { body.textContent = t; } };
+    if (imgFile) { opts.images = imgFile; }
+    try {
+      const { text: answer, truncated } = await sample(input, opts);
+      turns.push({ role: "assistant", content: answer + (truncated ? "\n\n(Cut short: ask for less at a time.)" : "") });
+    } catch (e) {
+      if (e && e.text) turns.push({ role: "assistant", content: e.text + "\n\n(Interrupted.)" });
+      if (e && (e.code === "not_granted" || e.code === "sampling_disabled" || e.code === "capability_disabled" || e.code === "not_declared")) { $("ai-on").hidden = true; $("ai-off").hidden = false; }
+      else if (e && e.code === "images_unavailable") { $("ai-img-l").hidden = true; $("ai-err").textContent = "Images can't be sent from this view; describe the chart instead."; }
+      else if (e && e.code !== "cancelled") $("ai-err").textContent = errCopy[e && e.code] || "Something went wrong. Try again.";
+    } finally {
+      ctl = null; imgFile = null; $("ai-img").value = ""; $("ai-img-n").textContent = "";
+      $("ai-stop").hidden = true; $("ai-send").disabled = false;
+      store.set("chat", turns.slice(-30)); renderMsgs();
+    }
+  }
+
+  // ---------------------------------------------------------------- capabilities
+  (async () => {
+    const userCap = await claude.use("user").catch(() => null);
+    db = await claude.use("db").catch(() => null);
+    uid = userCap ? await userCap.id().catch(() => null) : null;
+    if (db) {
+      db.collection("data/brief/days").orderBy("date", "desc").limit(14).onSnapshot((snap) => {
+        briefs = snap.docs.map((d) => d.data()).filter((b) => b && b.date);
+        const keep = brief && briefs.find((b) => b.date === brief.date);
+        brief = keep || briefs[0] || null;
+        renderBriefPick(); renderBrief(); drawLevels();
+      }, () => {});
+    }
+    if (db && uid) {
+      db.doc(`data/users/${uid}/settings`).get().then((s) => { if (s.exists) { settings = { ...settings, ...s.data() }; store.set("settings", settings); fillSettings(); drawLevels(); } }).catch(() => {});
+      tradesRef().onSnapshot((snap) => {
+        trades = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.date + b.time).localeCompare(String(a.date + a.time)));
+        renderStats(); renderTrades();
+      }, () => {});
+    } else { $("j-on").hidden = true; $("j-off").hidden = false; }
+    assets = await claude.use("assets").catch(() => null);
+    if (!assets) $("f-shot-field").hidden = true;
+    sample = await claude.use("sample").catch(() => null);
+    if (!sample) { $("ai-on").hidden = true; $("ai-off").hidden = false; }
+    else {
+      const lim = await sample.limits().catch(() => null);
+      if (lim && lim.images) { $("ai-img-l").hidden = false; $("ai-img").accept = lim.images.mediaTypes.join(","); }
+    }
+  })();
+  renderStats(); renderTrades();
+})();
+</script>
