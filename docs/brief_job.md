@@ -40,6 +40,13 @@ document into the Gold Desk terminal: https://claude.ai/artifact/Qfckyd2kRNkVhWj
   target taken from the map's levels.
 - Conviction: 3 only when daily trend, 4h trend and the macro story all agree; 1 when
   they conflict or a top-tier release (CPI, payrolls, FOMC) lands in the window.
+- Scenarios drive the terminal's live setup cards, so every scenario needs numeric
+  `zone_low`, `zone_high`, `entry_price`, `stop_price` and `target_price` in futures
+  prices, taken from the map's levels (zones, value area, highs and lows). The stop
+  sits beyond the zone, the target at the next real level. `news_refs` lists the
+  drivers (N1 = first item in `drivers`) the scenario leans on. Two or three scenarios:
+  the preferred one with the bias, one for the opposite break, and one counter-trend
+  idea only if a strong level justifies it.
 
 ## Schema (data/brief/days/<YYYY-MM-DD>)
 
@@ -55,8 +62,11 @@ document into the Gold Desk terminal: https://claude.ai/artifact/Qfckyd2kRNkVhWj
                 "note": "forecast/prior and the no-trade window in UK time"}],
   "structure": ["4-6 short paragraphs: big picture, short term, yesterday's auction,
                  levels above, levels below, volatility"],
-  "scenarios": [{"name": "", "side": "long|short", "if": "", "then": "", "entry": "",
-                 "stop": "", "target": ""}],
+  "scenarios": [{"name": "", "side": "long|short",
+                 "zone_low": 0.0, "zone_high": 0.0, "entry_price": 0.0, "stop_price": 0.0,
+                 "target_price": 0.0, "news_refs": ["N1"],
+                 "if": "the trigger, in plain words", "then": "what to do",
+                 "entry": "text version", "stop": "text version", "target": "text version"}],
   "drivers": [{"title": "", "detail": "", "effect": "bullish|bearish|mixed",
                "source": "publisher", "url": "https://..."}],
   "watch": ["warnings: event times, this week's top-tier events, data caveats"],
